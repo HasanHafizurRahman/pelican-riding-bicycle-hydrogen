@@ -1,7 +1,7 @@
 /**
  * @fileoverview Procedural Web Audio soundscape engine for "Pelican & Spokes".
  *
- * Synthesizes filtered pink/brown noise beds (wind, rain, road tire hiss), a
+ * Synthesizes weather/wet-tire noise beds (rain & wet road contact), a
  * dual-oscillator harmonic drone pad, modal generative melody through a warm
  * low-passed feedback delay, bicycle freewheel ratchet clicks, a dual-strike
  * brass bell, and distant low-pass thunder rumbles.
@@ -51,8 +51,6 @@ export class SoundscapeEngine {
     this.ctx = null;
     this.masterGain = null;
     this.delaySend = null;
-    this.windGain = null;
-    this.windFilter = null;
     this.rainGain = null;
     this.rainFilter = null;
     this.tireGain = null;
@@ -189,8 +187,6 @@ export class SoundscapeEngine {
 
     this.masterGain = null;
     this.delaySend = null;
-    this.windGain = null;
-    this.windFilter = null;
     this.rainGain = null;
     this.rainFilter = null;
     this.tireGain = null;
@@ -251,24 +247,6 @@ export class SoundscapeEngine {
     }
     this.noiseBuffer = noiseBuffer;
 
-    // Wind bed
-    const windSrc = ctx.createBufferSource();
-    windSrc.buffer = noiseBuffer;
-    windSrc.loop = true;
-    const windFilter = ctx.createBiquadFilter();
-    windFilter.type = "bandpass";
-    windFilter.frequency.value = 340;
-    windFilter.Q.value = 1.6;
-    const windGain = ctx.createGain();
-    windGain.gain.value = 0.06;
-    windSrc.connect(windFilter);
-    windFilter.connect(windGain);
-    windGain.connect(master);
-    windSrc.start();
-    this.windFilter = windFilter;
-    this.windGain = windGain;
-    this._persistentSources.push(windSrc);
-
     // Rain bed
     const rainSrc = ctx.createBufferSource();
     rainSrc.buffer = noiseBuffer;
@@ -295,7 +273,7 @@ export class SoundscapeEngine {
     tireFilter.frequency.value = 220;
     tireFilter.Q.value = 2.4;
     const tireGain = ctx.createGain();
-    tireGain.gain.value = 0.02;
+    tireGain.gain.value = 1e-4;
     tireSrc.connect(tireFilter);
     tireFilter.connect(tireGain);
     tireGain.connect(master);
@@ -330,7 +308,7 @@ export class SoundscapeEngine {
   }
 
   /**
-   * Update continuous wind/rain/tire/pad synthesis and trigger discrete clicks
+   * Update continuous rain/wet-tire/pad synthesis and trigger discrete clicks
    * and modal melody notes. Safe no-op when disabled or suspended.
    *
    * @param {number} dt Delta time in seconds
@@ -351,8 +329,6 @@ export class SoundscapeEngine {
 
     const step = Math.min(0.1, Math.max(0, Number.isFinite(dt) ? dt : 0));
     const pace = Math.max(0, Math.min(1, Number.isFinite(paceNormalized) ? paceNormalized : 0));
-    const windStrength = Number.isFinite(env?.windStrength) ? env.windStrength : 0.35;
-    const waterAlpha = Number.isFinite(env?.waterAlpha) ? env.waterAlpha : 0;
     const rainIntensity = Number.isFinite(env?.rainIntensity) ? env.rainIntensity : 0;
     const snowIntensity = Number.isFinite(env?.snowIntensity) ? env.snowIntensity : 0;
     const ambientWarmth = Number.isFinite(env?.ambientWarmth) ? env.ambientWarmth : 0.5;
@@ -360,16 +336,6 @@ export class SoundscapeEngine {
     const rootMidi = Number.isFinite(env?.chapter?.rootMidi) ? env.chapter.rootMidi : 62;
 
     safeSetTarget(this.masterGain.gain, 0.72, now, 0.14);
-
-    if (this.windFilter && this.windGain) {
-      const freq = 260 + windStrength * 340 + pace * 240;
-      const gain = Math.min(
-        0.22,
-        0.035 + Math.max(0, windStrength) * 0.065 + waterAlpha * 0.04
-      );
-      safeSetTarget(this.windFilter.frequency, freq, now, 0.15);
-      safeSetTarget(this.windGain.gain, gain, now, 0.15);
-    }
 
     if (this.rainGain && this.rainFilter) {
       safeSetTarget(this.rainGain.gain, rainIntensity * 0.19, now, 0.18);
@@ -384,7 +350,7 @@ export class SoundscapeEngine {
     if (this.tireGain && this.tireFilter) {
       const weatherTire = rainIntensity * 0.055 + snowIntensity * 0.025;
       const freq = 180 + pace * 340 + rainIntensity * 950 + snowIntensity * 420;
-      const gain = 0.015 + pace * 0.04 + weatherTire;
+      const gain = Math.max(1e-4, weatherTire);
       safeSetTarget(this.tireFilter.frequency, freq, now, 0.1);
       safeSetTarget(this.tireGain.gain, gain, now, 0.1);
     }

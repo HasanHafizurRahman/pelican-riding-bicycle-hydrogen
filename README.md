@@ -17,7 +17,7 @@ A procedural **WebGL2 / GLSL ES 3.00** and **Web Audio** animated short film fol
 - **Pass 2A–2C — Modular 3D SDF Hero & Foreground VFX** (`hero_bike.frag.glsl`, `hero_pelican.frag.glsl`, `vfx.frag.glsl`): Bounding-box-culled 3D SDF vintage bicycle & articulated pelican driven by `PelicanRig` (`PelicanRig` 2-bone leg IK, spring-damped gular pouch, 11-node billowing scarf, blinking eye, wings, glowing headlamp cone, brass bell pulse), hardware-filtered rippled planar hero water reflection, breath vapor, wind-swayed foreground grass, and depth-layered weather particles.
 - **Pass 3 — HDR Bloom** (`src/shaders/bloom.frag.glsl`): Karis-averaged bright-pass prefilter, 13-tap downsample pyramid (3/4/5 mips by quality tier), and 9-tap tent upsample.
 - **Pass 4 — Post & Tonemapping** (`src/shaders/post.frag.glsl`): HDR bloom composite, vignette, film grain, AgX / AgX-Punchy tonemapping, single `linearToSrgb` conversion, and TPDF dithering.
-- **Procedural Web Audio** (`src/audio/soundscape.js`): Synthesized wind, rain, and tire noise beds, dual-oscillator ambient pad, modal generative melody with feedback delay, freewheel clicks, dual-strike brass bell, and thunder rumbles.
+- **Procedural Web Audio** (`src/audio/soundscape.js`): Synthesized rain and wet-tire weather beds, dual-oscillator ambient pad, modal generative melody with feedback delay, freewheel clicks, dual-strike brass bell, and thunder rumbles.
 
 ## Project Structure
 
