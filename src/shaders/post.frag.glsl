@@ -56,7 +56,9 @@ void main() {
 
   // AgX default, smoothly blending toward AgX Punchy during sunset (Autumn) & Dreamtime
   float punchyMix = clamp(uWeights[2] * 0.85 + uWeights[5] * 0.90 + uWeights[0] * 0.25, 0.0, 1.0);
-  vec3 mapped = mix(tonemapAgX(hdr), tonemapAgXPunchy(hdr), punchyMix);
+  vec3 mapped = (punchyMix > 0.01)
+    ? mix(tonemapAgX(hdr), tonemapAgXPunchy(hdr), punchyMix)
+    : tonemapAgX(hdr);
 
   // Encode linear -> sRGB ONCE, then apply 8-bit TPDF dither
   vec3 srgb = linearToSrgb(clamp(mapped, 0.0, 1.0));

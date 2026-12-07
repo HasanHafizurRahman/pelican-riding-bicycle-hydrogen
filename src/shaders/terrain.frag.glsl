@@ -55,10 +55,28 @@ float evalMountainHeight(float xPx, float ampPx, float freqPx, float seed, int d
     float base = sin(xPx * freqPx + seed) * ampPx * 0.55
                + sin(xPx * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
                + cos(xPx * freqPx * 0.46 - seed) * ampPx * 0.34;
-    float ridge = ridgedFbm(vec2(xPx * freqPx * 0.72 + seed * 3.1, seed * 1.7), detailOct);
+    float ridge = (uQuality <= 2)
+        ? (1.0 - abs(valueNoise(vec2(xPx * freqPx * 0.85 + seed * 3.1, seed * 1.7)) * 2.0 - 1.0)) * 0.72
+        : ridgedFbm(vec2(xPx * freqPx * 0.72 + seed * 3.1, seed * 1.7), detailOct);
     float crag = valueNoise(vec2(xPx * freqPx * 1.65 - seed * 1.3, seed * 0.9));
     float relief = (-abs(base) * 0.95 + base * 0.25) - (ridge * 0.50 + crag * 0.24) * ampPx * 0.62;
     return relief * FILM_PX_TO_VIEW;
+}
+
+float voronoiSeam2x2(vec2 p, float jitter) {
+    vec2 ip = floor(p), fp = fract(p);
+    vec2 side = step(vec2(0.5), fp) * 2.0 - 1.0;
+    float f1 = 8.0, f2 = 8.0;
+    for (int j = ZERO; j <= 1; j++) {
+        for (int i = ZERO; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j)) * side;
+            vec2 r = g + jitter * hash22(ip + g) - fp;
+            float d = dot(r, r);
+            if (d < f1) { f2 = f1; f1 = d; }
+            else if (d < f2) { f2 = d; }
+        }
+    }
+    return sqrt(f2) - sqrt(f1);
 }
 
 void shadeMountainRange(
@@ -79,8 +97,18 @@ void shadeMountainRange(
     if (edgeAlpha <= 0.001) return;
 
     float epsPx = max(3.5, VIEW_TO_FILM_PX * px * 1.5);
-    float h1 = evalMountainHeight(xPx + epsPx, ampPx, freqPx, seed, detailOct);
-    float dhDx = -(h1 - h0) / (epsPx * FILM_PX_TO_VIEW);
+    float dhDx = 0.0;
+    if (uQuality <= 2) {
+        float x1 = xPx + epsPx;
+        float base1 = sin(x1 * freqPx + seed) * ampPx * 0.55
+                    + sin(x1 * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
+                    + cos(x1 * freqPx * 0.46 - seed) * ampPx * 0.34;
+        float h1Approx = (-abs(base1) * 0.95 + base1 * 0.25) * FILM_PX_TO_VIEW;
+        dhDx = -(h1Approx - h0) / (epsPx * FILM_PX_TO_VIEW);
+    } else {
+        float h1 = evalMountainHeight(xPx + epsPx, ampPx, freqPx, seed, detailOct);
+        dhDx = -(h1 - h0) / (epsPx * FILM_PX_TO_VIEW);
+    }
 
     float depthBelow = max(crestY - p.y, 0.0);
     vec2 rockCoord = vec2(xPx * freqPx * 2.4, depthBelow * 9.5 + seed * 3.0);
@@ -371,10 +399,10 @@ void evalWaterBasinPlane(
     vec2 waterXZ = vec2(uWorldX * 0.015 + p.x * planeZ * 0.85, planeZ);
     float footprint = clamp(planeZ * px * 1.4, 0.002, 2.5);
 
-    int waveCount = (uQuality <= 1) ? 4 : (uQuality == 2 ? 6 : 8);
+    int waveCount = (uQuality <= 1) ? 3 : (uQuality == 2 ? 4 : 6);
     float ampScale = mix(0.20, 0.95, uWeights[3]) * (1.0 - uWeights[4] * 0.88);
     vec4 waves = vec4(0.0);
-    for (int i = ZERO; i < 8; i++) {
+    for (int i = ZERO; i < 6; i++) {
         if (i >= waveCount) break;
         float fi = float(i);
         float ang = 0.55 + fi * 2.39996;
@@ -383,7 +411,7 @@ void evalWaterBasinPlane(
         waves += waterWaveD(waterXZ + vec2(fi * 1.4, fi * 0.9), uTime, vec2(cos(ang), sin(ang)), wl, amp, 2.5, footprint);
     }
 
-    float nearRingW = uRainIntensity * 0.30 * (1.0 - smoothstep(2.2, 6.0, planeZ));
+    float nearRingW = (uQuality <= 2) ? 0.0 : uRainIntensity * 0.30 * (1.0 - smoothstep(2.2, 6.0, planeZ));
     vec2 rainSlope = (nearRingW > 0.01) ? evalRainRingsFast(waterXZ * 2.1, footprint, nearRingW) : vec2(0.0);
     vec3 wN = safeNormalize(vec3(-waves.y - rainSlope.x * 0.25, 1.0, -waves.z - rainSlope.y * 0.25));
     vec3 viewRay = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));
@@ -419,8 +447,10 @@ void evalWaterBasinPlane(
     vec3 waterCol = mix(mix(bodyCol, envRefl, fres) + glint, vec3(0.68, 0.78, 0.86), foam);
 
     if (uWeights[0] > 0.04) {
-        vec4 cells = voronoi(waterXZ * 0.52, 0.82);
-        float seam = exp(-(cells.y - cells.x) * 10.0) * (1.0 - smoothstep(0.15, 0.75, footprint));
+        float cellDiff = (uQuality <= 2)
+            ? voronoiSeam2x2(waterXZ * 0.52, 0.82)
+            : (voronoi(waterXZ * 0.52, 0.82).y - voronoi(waterXZ * 0.52, 0.82).x);
+        float seam = exp(-cellDiff * 10.0) * (1.0 - smoothstep(0.15, 0.75, footprint));
         float dryPan = smoothstep(0.45, 0.82, valueNoise(waterXZ * 0.65 + vec2(4.2, 1.7)));
         vec3 saltCrust = mix(vec3(0.58, 0.50, 0.45), vec3(0.92, 0.88, 0.82), saturate(seam * 0.85 + 0.35));
         float brineMask = saturate(1.0 - dryPan * 0.45 - seam * 0.65);
@@ -449,7 +479,9 @@ void evalWaterBasinPlane(
 }
 
 void main() {
-    vec3 col = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0).rgb;
+    vec2 uv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), 0.0, 1.0);
+    vec4 sceneTap = texture(uSceneTex, uv);
+    vec3 col = sceneTap.rgb;
     vec2 p = pixelToView(gl_FragCoord.xy) + uCamShake;
     float px = 2.0 / max(uResolution.y, 1.0);
     float roadY;
@@ -458,6 +490,19 @@ void main() {
     if (p.y < roadY - px * 2.0) {
         fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
+    }
+
+    // Soften half-resolution volumetric cloud stippling without blurring stars/sun
+    if (uQuality <= 2 && uDebugMode == 0 && sceneTap.a > 0.02 && p.y > HORIZON_Y - 0.14) {
+        vec2 stepUv = vec2(1.15) / max(uResolution, vec2(1.0));
+        vec3 cloudBlur = 0.25 * (
+            texture(uSceneTex, uv + vec2(-stepUv.x, -stepUv.y)).rgb +
+            texture(uSceneTex, uv + vec2( stepUv.x, -stepUv.y)).rgb +
+            texture(uSceneTex, uv + vec2(-stepUv.x,  stepUv.y)).rgb +
+            texture(uSceneTex, uv + vec2( stepUv.x,  stepUv.y)).rgb
+        );
+        float peakProtect = 1.0 - smoothstep(1.8, 3.6, max(col.r, max(col.g, col.b)));
+        col = mix(col, cloudBlur, smoothstep(0.02, 0.28, sceneTap.a) * 0.72 * peakProtect);
     }
 
     vec3 rd = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));

@@ -228,7 +228,7 @@ vec3 tracePelican(vec3 ro, vec3 rd, float tMin, float tMax, int maxSteps) {
         if (h.x < max(0.0003 * t, 0.0005)) {
             return vec3(t + min(h.x, 0.0) * 0.5, h.y, float(i + 1));
         }
-        t += h.x * 0.88;
+        t += h.x * 0.92;
         if (t > tMax) break;
     }
     return vec3(-1.0, -1.0, float(maxSteps));
@@ -358,7 +358,7 @@ void main() {
         return;
     }
 
-    int steps = (uQuality == 1) ? 48 : ((uQuality == 2) ? 68 : 88);
+    int steps = (uQuality == 1) ? 32 : ((uQuality == 2) ? 48 : 68);
     vec3 hit = tracePelican(ro, rd, max(hitBox.x, 0.05), hitBox.y, steps);
     bool pelHit = hit.x > 0.0;
 

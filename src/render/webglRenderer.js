@@ -9,9 +9,9 @@
  */
 
 const QUALITY_CONFIG = Object.freeze({
-  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 3, getScale: () => 0.65 }),
-  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 4, getScale: () => 0.90 }),
-  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 5, getScale: (dpr) => Math.min(2.0, dpr) }),
+  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 2, maxH: 480, maxDispH: 720, getScale: () => 0.62 }),
+  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 3, maxH: 560, maxDispH: 1080, getScale: () => 0.78 }),
+  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 4, maxH: 1440, maxDispH: 2160, getScale: (dpr) => Math.min(1.5, dpr) }),
 });
 
 const SHARED_UNIFORM_NAMES = Object.freeze([
@@ -305,7 +305,10 @@ export class WebGLFilmRenderer {
     this.emptyVao = null;
     this.programs = {};
     this.worldFBO = null;
+    this.auxFBO = null;
     this.heroFBO = null;
+    this.skyFBO = null;
+    this.skyAuxFBO = null;
     this.bloomMips = [];
 
     this.renderFormat = null;
@@ -326,6 +329,11 @@ export class WebGLFilmRenderer {
 
     this._weightsBuf = new Float32Array(6);
     this._defaultScarfBuf = new Float32Array(33);
+    this.adaptiveScale = 1.0;
+    this._prevHeroScissor = null;
+    this._skyDirty = true;
+    this._skyFrameToggle = 0;
+    this._lastSkyLoopPhase = -1;
 
     this.diagnostics = {
       ready: false,
@@ -562,6 +570,8 @@ export class WebGLFilmRenderer {
     this.worldFBO = null;
     this.auxFBO = null;
     this.heroFBO = null;
+    this.skyFBO = null;
+    this.skyAuxFBO = null;
     this.bloomMips = [];
     this.emptyVao = null;
     this.ready = false;
@@ -775,18 +785,22 @@ export class WebGLFilmRenderer {
     const safeDpr = Math.max(1.0, Math.min(2.0, Number(dpr) || 1.0));
 
     const qCfg = QUALITY_CONFIG[this.quality];
-    const qualityScale = qCfg.getScale(safeDpr);
+    const adapt = this.quality <= 2 ? this.adaptiveScale : 1.0;
+    const qualityScale = qCfg.getScale(safeDpr) * adapt;
     const bloomMipCount = qCfg.bloomMips;
 
-    const canvasWidth = Math.max(1, Math.round(safeCssW * safeDpr));
-    const canvasHeight = Math.max(1, Math.round(safeCssH * safeDpr));
-    const renderWidth = Math.max(160, Math.round(safeCssW * qualityScale));
-    const renderHeight = Math.max(120, Math.round(safeCssH * qualityScale));
+    let canvasHeight = Math.max(120, Math.round(safeCssH * (this.quality <= 1 ? 1.0 : safeDpr)));
+    if (qCfg.maxDispH && canvasHeight > qCfg.maxDispH) canvasHeight = qCfg.maxDispH;
+    const canvasWidth = Math.max(160, Math.round((canvasHeight * safeCssW) / safeCssH));
+    let renderHeight = Math.max(120, Math.round(safeCssH * qualityScale));
+    if (qCfg.maxH && renderHeight > qCfg.maxH) renderHeight = qCfg.maxH;
+    const renderWidth = Math.max(160, Math.round((renderHeight * safeCssW) / safeCssH));
 
     const unchanged =
       !forceRebuild &&
       this.worldFBO &&
       this.heroFBO &&
+      this.skyFBO &&
       this.dimensions.canvasWidth === canvasWidth &&
       this.dimensions.canvasHeight === canvasHeight &&
       this.dimensions.renderWidth === renderWidth &&
@@ -805,9 +819,20 @@ export class WebGLFilmRenderer {
 
     this._destroyFBOs();
 
+    const halfW = Math.max(80, renderWidth >> 1);
+    const halfH = Math.max(60, renderHeight >> 1);
+    this.skyFBO = this._createFBO(halfW, halfH);
+    this.skyAuxFBO = this._createFBO(halfW, halfH);
     this.worldFBO = this._createFBO(renderWidth, renderHeight);
     this.auxFBO = this._createFBO(renderWidth, renderHeight);
     this.heroFBO = this._createFBO(renderWidth, renderHeight);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.heroFBO.fb);
+    gl.disable(gl.SCISSOR_TEST);
+    gl.clearColor(0, 0, 0, 0);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    this._prevHeroScissor = null;
+    this._skyDirty = true;
 
     let mipW = renderWidth;
     let mipH = renderHeight;
@@ -845,6 +870,8 @@ export class WebGLFilmRenderer {
     const next = normalizeQualityTier(quality);
     if (next !== this.quality) {
       this.quality = next;
+      this.adaptiveScale = 1.0;
+      this._skyDirty = true;
       this.diagnostics.quality = next;
       if (this.ready && !this.contextLost && !this.disposed) {
         this._ensureFBOs(
@@ -858,12 +885,29 @@ export class WebGLFilmRenderer {
   }
 
   /**
+   * Adjust dynamic internal resolution multiplier for Low/Medium smoothness.
+   * @param {number} scale
+   * @returns {number}
+   */
+  setAdaptiveScale(scale) {
+    const clamped = Math.max(0.70, Math.min(1.0, Number(scale) || 1.0));
+    if (Math.abs(clamped - this.adaptiveScale) >= 0.04) {
+      this.adaptiveScale = clamped;
+      this._skyDirty = true;
+    }
+    return this.adaptiveScale;
+  }
+
+  /**
    * Set diagnostic debug view mode (0 = Final, 1 = Normals, 2 = Depth, 3 = Lighting, 4 = SDF/Steps).
    * @param {0|1|2|3|4|string} debugMode
    * @returns {0|1|2|3|4}
    */
   setDebugMode(debugMode) {
     const next = normalizeDebugMode(debugMode);
+    if (next !== this.debugMode) {
+      this._skyDirty = true;
+    }
     this.debugMode = next;
     this.diagnostics.debugMode = next;
     return this.debugMode;
@@ -1142,8 +1186,10 @@ export class WebGLFilmRenderer {
 
     const runPass = (progName, targetFBO, tex0 = null, tex1 = null) => {
       const { program, uniforms } = this.programs[progName];
+      const w = targetFBO.width;
+      const h = targetFBO.height;
       gl.bindFramebuffer(gl.FRAMEBUFFER, targetFBO.fb);
-      gl.viewport(0, 0, renderWidth, renderHeight);
+      gl.viewport(0, 0, w, h);
       gl.useProgram(program);
       if (tex0) {
         gl.activeTexture(gl.TEXTURE0);
@@ -1158,8 +1204,8 @@ export class WebGLFilmRenderer {
       }
       this._uploadSharedUniforms(
         uniforms,
-        renderWidth,
-        renderHeight,
+        w,
+        h,
         envWithWorldX,
         paceState,
         stormState,
@@ -1169,16 +1215,68 @@ export class WebGLFilmRenderer {
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     };
 
-    // 1. World passes: sky -> clouds -> terrain -> props -> road => worldFBO
-    runPass('sky', this.worldFBO);
-    runPass('clouds', this.auxFBO, this.worldFBO.tex);
-    runPass('terrain', this.worldFBO, this.auxFBO.tex);
+    // 1A-1B: Half-resolution Sky & Volumetric Clouds (cached on alternate calm Low frames)
+    const loopPhaseNow = env.loopPhase ?? 0;
+    const shakeMag = Math.abs(stormState?.cameraShakeX ?? 0) + Math.abs(stormState?.cameraShakeY ?? 0);
+    const flashMag = stormState?.intensity ?? heroPose?.lightningFlash ?? 0;
+    const phaseJump = Math.abs(loopPhaseNow - this._lastSkyLoopPhase);
+    const mustUpdateSky =
+      this._skyDirty ||
+      this.quality >= 2 ||
+      this.debugMode !== 0 ||
+      shakeMag > 0.0006 ||
+      flashMag > 0.01 ||
+      phaseJump > 0.006 ||
+      this._skyFrameToggle === 0;
+
+    if (mustUpdateSky) {
+      runPass('sky', this.skyFBO);
+      runPass('clouds', this.skyAuxFBO, this.skyFBO.tex);
+      this._skyDirty = false;
+      this._lastSkyLoopPhase = loopPhaseNow;
+      this._skyFrameToggle = 1;
+    } else {
+      this._skyFrameToggle = 0;
+    }
+
+    // 1C-1E: Full-resolution Terrain (bilinear upsample sky/clouds), Props & Road => worldFBO
+    runPass('terrain', this.worldFBO, this.skyAuxFBO.tex);
     runPass('props', this.auxFBO, this.worldFBO.tex);
     runPass('road', this.worldFBO, this.auxFBO.tex);
 
-    // 2. Hero passes: bike -> pelican -> composite/vfx => auxFBO
+    // 2A-2B: Scissor-cropped 3D SDF Hero & union-scissored heroFBO clear
+    const hs = heroMetrics.heroScale;
+    const ox = heroMetrics.originX + (stormState?.cameraShakeX ?? 0);
+    const oy = heroMetrics.originY + (stormState?.cameraShakeY ?? 0);
+    const sx = Math.max(0, Math.floor(0.5 * ((ox - 0.92 * hs) * renderHeight + renderWidth)) - 2);
+    const sy = Math.max(0, Math.floor(0.5 * ((oy - 0.14 * hs) * renderHeight + renderHeight)) - 2);
+    const ex = Math.min(renderWidth, Math.ceil(0.5 * ((ox + 0.90 * hs) * renderHeight + renderWidth)) + 2);
+    const ey = Math.min(renderHeight, Math.ceil(0.5 * ((oy + 1.50 * hs) * renderHeight + renderHeight)) + 2);
+    const sw = Math.max(1, ex - sx);
+    const sh = Math.max(1, ey - sy);
+
+    gl.enable(gl.SCISSOR_TEST);
+    if (this._prevHeroScissor) {
+      const p = this._prevHeroScissor;
+      const ux = Math.max(0, Math.min(p.x, sx));
+      const uy = Math.max(0, Math.min(p.y, sy));
+      const uex = Math.min(renderWidth, Math.max(p.ex, ex));
+      const uey = Math.min(renderHeight, Math.max(p.ey, ey));
+      gl.scissor(ux, uy, Math.max(1, uex - ux), Math.max(1, uey - uy));
+    } else {
+      gl.scissor(sx, sy, sw, sh);
+    }
+    gl.clearColor(0, 0, 0, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, this.heroFBO.fb);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+
+    gl.scissor(sx, sy, sw, sh);
     runPass('hero_bike', this.auxFBO);
     runPass('hero_pelican', this.heroFBO, this.auxFBO.tex);
+    gl.disable(gl.SCISSOR_TEST);
+    this._prevHeroScissor = { x: sx, y: sy, ex, ey };
+
+    // 2C: Composite, silky reflection, headlamp, grass & weather VFX => auxFBO
     runPass('vfx', this.auxFBO, this.worldFBO.tex, this.heroFBO.tex);
 
     // 3. Pass 3: Multi-stage linear HDR bloom pyramid (auxFBO -> bloomMips)
@@ -1319,10 +1417,14 @@ export class WebGLFilmRenderer {
       if (t.fb) gl.deleteFramebuffer(t.fb);
       if (t.tex) gl.deleteTexture(t.tex);
     };
+    destroyTarget(this.skyFBO);
+    destroyTarget(this.skyAuxFBO);
     destroyTarget(this.worldFBO);
     destroyTarget(this.auxFBO);
     destroyTarget(this.heroFBO);
     for (const mip of this.bloomMips) destroyTarget(mip);
+    this.skyFBO = null;
+    this.skyAuxFBO = null;
     this.worldFBO = null;
     this.auxFBO = null;
     this.heroFBO = null;

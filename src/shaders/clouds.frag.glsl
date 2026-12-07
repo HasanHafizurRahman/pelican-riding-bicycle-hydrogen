@@ -71,10 +71,12 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
     float t1 = sqrt(max(b * b + C_TOP, 0.0)) - b;
     if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
 
-    int steps = (uQuality <= 1) ? 20 : (uQuality == 2 ? 34 : 48);
-    int lightSteps = (uQuality <= 1) ? 2 : (uQuality == 2 ? 3 : 4);
+    int steps = (uQuality <= 1) ? 14 : (uQuality == 2 ? 20 : 32);
+    int lightSteps = (uQuality <= 1) ? 1 : (uQuality == 2 ? 2 : 3);
     float dt = (t1 - t0) / float(steps);
-    float jitter = 0.38 * interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame);
+    float jitter = (uQuality <= 2)
+        ? 0.22 * interleavedGradientNoise(floor(gl_FragCoord.xy), 0)
+        : 0.38 * interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame);
     float t = t0 + dt * jitter;
 
     float mu = dot(rd, uSunDir);
@@ -86,13 +88,13 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
     vec3 transmittance = vec3(1.0);
     int usedSteps = 0;
 
-    for (int i = ZERO; i < 48; i++) {
+    for (int i = ZERO; i < 32; i++) {
         if (i >= steps) break;
         vec3 cp = ro + rd * t;
-        float sigma = sampleCloudDensity(cp, 4);
+        float sigma = sampleCloudDensity(cp, (uQuality <= 1) ? 3 : 4);
         if (sigma > 0.003) {
             float depth = 0.0;
-            for (int j = ZERO; j < 4; j++) {
+            for (int j = ZERO; j < 3; j++) {
                 if (j >= lightSteps) break;
                 depth += sampleCloudDensity(cp + uSunDir * (0.14 + 0.28 * float(j)), 2) * 0.28;
             }
@@ -159,7 +161,7 @@ void main() {
     evalRoadSurfaceY(p.x, roadY);
 
     if (p.y < roadY - px * 2.0 || (uDebugMode > 0 && uDebugMode != 4)) {
-        fragColor = vec4(max(col, vec3(0.0)), 1.0);
+        fragColor = vec4(max(col, vec3(0.0)), 0.0);
         return;
     }
 
@@ -171,5 +173,6 @@ void main() {
     if (uDebugMode == 4 && p.y > HORIZON_Y) {
         col = debugHeat(cloudStepRatio);
     }
-    fragColor = vec4(max(col, vec3(0.0)), 1.0);
+    float cloudCov = (uDebugMode == 0) ? clamp(1.0 - clouds.a, 0.0, 1.0) : 0.0;
+    fragColor = vec4(max(col, vec3(0.0)), cloudCov);
 }

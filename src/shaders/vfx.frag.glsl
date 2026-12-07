@@ -58,29 +58,39 @@ vec3 evalHeadlampAndVFX(vec3 ro, vec3 rd, float solidT, vec2 pView, float hScale
             float tA = max(bt.x, 0.05);
             float tB = min(bt.y, solidT);
             if (tB > tA) {
-                int steps = (uQuality == 1) ? 8 : ((uQuality == 2) ? 14 : 18);
-                float dt = (tB - tA) / float(steps);
-                float jitter = (interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame) - 0.5) * 0.3 * dt;
-                vec3 rad = vec3(0.0), tr = vec3(1.0);
                 float mediumDensity = 0.22 + 0.55 * uFogAlpha + 0.72 * uRainIntensity + 0.35 * uSnowIntensity;
                 float phase = phaseHG(dot(rd, -beamDir), 0.58) * 4.0 * PI;
-
-                for (int i = ZERO; i < 18; i++) {
-                    if (i >= steps) break;
-                    vec3 q = ro + rd * (tA + (float(i) + 0.5) * dt + jitter);
+                if (uQuality <= 1) {
+                    vec3 q = ro + rd * (0.5 * (tA + tB));
                     vec3 dv = q - lampPos;
                     float distL = max(length(dv), 0.02);
                     float inCone = smoothstep(cosLim - 0.06, cosLim + 0.04, dot(dv / distL, beamDir));
-                    if (inCone > 0.002) {
-                        float endFade = 1.0 - smoothstep(range * 0.58, range * 0.94, distL);
-                        float falloff = exp(-distL * 0.78) * smoothstep(0.02, 0.10, distL) * endFade;
-                        float swirl = 0.75 + 0.25 * valueNoise(q * 3.6 - vec3(uWorldX * 0.012, 0.0, uTime * 0.6));
-                        float d = inCone * falloff * mediumDensity * swirl;
-                        volumeStep(rad, tr, vec3(d * 0.14), vec3(1.15, 0.84, 0.42) * lampAlpha * (0.65 + 0.35 * phase) * d * 0.58, dt);
-                        if (tr.x < 0.02) break;
+                    float endFade = 1.0 - smoothstep(range * 0.55, range * 0.94, distL);
+                    float falloff = exp(-distL * 0.78) * smoothstep(0.02, 0.10, distL) * endFade;
+                    float path = min(tB - tA, 0.85);
+                    addGlow += vec3(1.15, 0.84, 0.42) * lampAlpha * (0.65 + 0.35 * phase) * inCone * falloff * mediumDensity * path * 0.55;
+                } else {
+                    int steps = (uQuality == 2) ? 5 : 14;
+                    float dt = (tB - tA) / float(steps);
+                    float jitter = (interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame) - 0.5) * 0.3 * dt;
+                    vec3 rad = vec3(0.0), tr = vec3(1.0);
+                    for (int i = ZERO; i < 14; i++) {
+                        if (i >= steps) break;
+                        vec3 q = ro + rd * (tA + (float(i) + 0.5) * dt + jitter);
+                        vec3 dv = q - lampPos;
+                        float distL = max(length(dv), 0.02);
+                        float inCone = smoothstep(cosLim - 0.06, cosLim + 0.04, dot(dv / distL, beamDir));
+                        if (inCone > 0.002) {
+                            float endFade = 1.0 - smoothstep(range * 0.58, range * 0.94, distL);
+                            float falloff = exp(-distL * 0.78) * smoothstep(0.02, 0.10, distL) * endFade;
+                            float swirl = 0.75 + 0.25 * valueNoise(q * 3.6 - vec3(uWorldX * 0.012, 0.0, uTime * 0.6));
+                            float d = inCone * falloff * mediumDensity * swirl;
+                            volumeStep(rad, tr, vec3(d * 0.14), vec3(1.15, 0.84, 0.42) * lampAlpha * (0.65 + 0.35 * phase) * d * 0.58, dt);
+                            if (tr.x < 0.02) break;
+                        }
                     }
+                    addGlow += rad;
                 }
-                addGlow += rad;
             }
         }
 
@@ -184,9 +194,11 @@ vec3 evalWeatherVFX(vec2 pView, float hScale) {
         }
     }
 
+    int weatherLayers = (uQuality <= 1) ? 1 : 2;
     if (uRainIntensity > 0.04) {
         vec2 slant = safeNormalize2(vec2(-0.34 - 0.18 * uWindStrength, -1.0));
         for (int layer = ZERO; layer < 2; layer++) {
+            if (layer >= weatherLayers) break;
             float fl = float(layer);
             float scale = mix(9.5, 16.0, fl);
             vec2 gp = pView * scale + vec2(uTime * (4.2 + 2.5 * fl) * windSpeed, uTime * (12.0 + 5.0 * fl));
@@ -210,6 +222,7 @@ vec3 evalWeatherVFX(vec2 pView, float hScale) {
 
     if (uSnowIntensity > 0.04) {
         for (int layer = ZERO; layer < 2; layer++) {
+            if (layer >= weatherLayers) break;
             float fl = float(layer);
             float scale = mix(7.2, 13.0, fl);
             vec2 gp = pView * scale + vec2(uTime * (0.7 + 0.4 * fl) * windSpeed, uTime * (0.9 + 0.45 * fl));
@@ -253,7 +266,7 @@ vec3 evalWeatherVFX(vec2 pView, float hScale) {
         }
     }
 
-    if (uLeafIntensity > 0.04) {
+    if (uLeafIntensity > 0.15) {
         float scale = 4.6;
         vec2 gp = pView * scale + vec2(uTime * 2.25 * windSpeed, uTime * 0.75);
         vec2 ip = floor(gp), fp = gp - ip;

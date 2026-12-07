@@ -49,7 +49,8 @@ float windGustBend(float seconds, float period, float intensity, float flutterPh
 
 void main() {
     vec3 col = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0).rgb;
-    if (uDebugMode > 0) {
+    if (uDebugMode > 0 ||
+        (uWeights[1] <= 0.08 && uWeights[2] <= 0.08 && uWeights[3] <= 0.08 && uWeights[4] <= 0.08)) {
         fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
     }

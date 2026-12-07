@@ -48,6 +48,22 @@ vec3 evalThinFilmOil(float cosTheta, float thicknessNm) {
     return clamp(mix(vec3(0.04), (0.5 + 0.5 * cos(phase)) * 0.24, 0.85), 0.0, 0.38);
 }
 
+float voronoiSeam2x2(vec2 p, float jitter) {
+    vec2 ip = floor(p), fp = fract(p);
+    vec2 side = step(vec2(0.5), fp) * 2.0 - 1.0;
+    float f1 = 8.0, f2 = 8.0;
+    for (int j = ZERO; j <= 1; j++) {
+        for (int i = ZERO; i <= 1; i++) {
+            vec2 g = vec2(float(i), float(j)) * side;
+            vec2 r = g + jitter * hash22(ip + g) - fp;
+            float d = dot(r, r);
+            if (d < f1) { f2 = f1; f1 = d; }
+            else if (d < f2) { f2 = d; }
+        }
+    }
+    return sqrt(f2) - sqrt(f1);
+}
+
 vec2 evalRainRingsFast(vec2 uv, float footprint, float rainAmount) {
     if (rainAmount <= 0.04) return vec2(0.0);
     float detailFade = exp(-sq(footprint * 36.0)) * (1.0 - smoothstep(0.018, 0.075, footprint));
@@ -55,23 +71,35 @@ vec2 evalRainRingsFast(vec2 uv, float footprint, float rainAmount) {
 
     vec2 slope = vec2(0.0);
     vec2 cellBase = floor(uv);
-    vec2 fp = uv - cellBase;
-    vec2 side = step(vec2(0.5), fp) * 2.0 - 1.0;
-    for (int j = ZERO; j <= 1; j++) {
-        for (int i = ZERO; i <= 1; i++) {
-            vec2 id = cellBase + vec2(float(i), float(j)) * side;
-            float tick = 0.62 * uTime + hash12(id + 9.7);
-            vec2 event = id + floor(tick) * 13.37;
-            float t = fract(tick);
-            vec2 center = id + 0.20 + 0.60 * hash22(event + vec2(1.1, 7.8));
-            vec2 delta = uv - center;
-            float r = length(delta);
-            float wave = r - 1.18 * t;
-            float packet = exp(-sq((wave + 0.08) / (0.075 + 0.065 * t)));
-            float life = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.50, 0.96, t));
-            vec2 dir = (r > 1e-4) ? (delta / r) : vec2(0.0);
-            float slopeMag = 0.11 * life * packet * cos((52.0 + 10.0 * hash12(event)) * wave + 18.0 * wave * wave);
-            slope += dir * slopeMag;
+    if (uQuality <= 1) {
+        float tick = 0.62 * uTime + hash12(cellBase + 9.7);
+        vec2 event = cellBase + floor(tick) * 13.37;
+        float t = fract(tick);
+        vec2 delta = uv - (cellBase + 0.25 + 0.50 * hash22(event + vec2(1.1, 7.8)));
+        float r = length(delta);
+        float wave = r - 1.18 * t;
+        float packet = exp(-sq((wave + 0.08) / (0.075 + 0.065 * t)));
+        float life = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.50, 0.96, t));
+        vec2 dir = (r > 1e-4) ? (delta / r) : vec2(0.0);
+        slope = dir * (0.11 * life * packet * cos(52.0 * wave + 18.0 * wave * wave));
+    } else {
+        vec2 fp = uv - cellBase;
+        vec2 side = step(vec2(0.5), fp) * 2.0 - 1.0;
+        for (int j = ZERO; j <= 1; j++) {
+            for (int i = ZERO; i <= 1; i++) {
+                vec2 id = cellBase + vec2(float(i), float(j)) * side;
+                float tick = 0.62 * uTime + hash12(id + 9.7);
+                vec2 event = id + floor(tick) * 13.37;
+                float t = fract(tick);
+                vec2 center = id + 0.20 + 0.60 * hash22(event + vec2(1.1, 7.8));
+                vec2 delta = uv - center;
+                float r = length(delta);
+                float wave = r - 1.18 * t;
+                float packet = exp(-sq((wave + 0.08) / (0.075 + 0.065 * t)));
+                float life = smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.50, 0.96, t));
+                vec2 dir = (r > 1e-4) ? (delta / r) : vec2(0.0);
+                slope += dir * (0.11 * life * packet * cos((52.0 + 10.0 * hash12(event)) * wave + 18.0 * wave * wave));
+            }
         }
     }
     return clamp(slope * rainAmount * detailFade, vec2(-0.22), vec2(0.22));
@@ -95,8 +123,7 @@ void main() {
         vec2 roadUV = vec2(roadS, roadW * 4.5);
         float footprint = clamp(px * 4.2, 0.002, 0.25);
 
-        vec4 agg = voronoi(roadUV * 12.0, 0.78);
-        float stoneMask = smoothstep(0.08, 0.28, agg.y - agg.x);
+        float stoneMask = smoothstep(0.38, 0.76, valueNoise(roadUV * 18.0));
         float grit = valueNoise(roadUV * 26.0);
         float bankStrata = valueNoise(roadUV * vec2(3.2, 8.5));
         float dawnW = uWeights[0];
@@ -107,8 +134,8 @@ void main() {
 
         float dawnSaltSeam = 0.0;
         if (dawnW > 0.02) {
-            vec4 saltCells = voronoi(roadUV * vec2(1.15, 0.85), 0.76);
-            dawnSaltSeam = exp(-(saltCells.y - saltCells.x) * 10.0) * (1.0 - smoothstep(0.18, 0.95, roadW * 0.35));
+            float cellDiff = voronoiSeam2x2(roadUV * vec2(1.15, 0.85), 0.76);
+            dawnSaltSeam = exp(-cellDiff * 10.0) * (1.0 - smoothstep(0.18, 0.95, roadW * 0.35));
             vec3 dawnPanCol = mix(mix(uRoadTop, uWaterTint, 0.38), vec3(0.86, 0.80, 0.74), 0.32 + 0.34 * dawnSaltSeam);
             roadAlbedo = mix(roadAlbedo, dawnPanCol * (0.90 + 0.10 * stoneMask), dawnW * (0.68 + 0.24 * smoothstep(0.08, 0.52, roadW)));
         }

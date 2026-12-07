@@ -88,6 +88,8 @@ class PelicanFilmController {
 
     this.fpsEma = 0;
     this.snapshotTimer = 0;
+    this.fpsSlowSec = 0;
+    this.fpsFastSec = 0;
     this.needsRedraw = true;
     this.rafId = null;
     this.lastTimestamp = 0;
@@ -288,6 +290,9 @@ class PelicanFilmController {
   setQuality(quality) {
     const next = normalizeQualityTier(quality);
     this.quality = this.renderer ? this.renderer.setQuality(next) : next;
+    this.fpsEma = 0;
+    this.fpsSlowSec = 0;
+    this.fpsFastSec = 0;
     this.needsRedraw = true;
     if (!this.isPlaying) {
       this.renderFrame();
@@ -424,6 +429,27 @@ class PelicanFilmController {
     if (this.isPlaying && frameCount > 3 && rawDt >= 0.004 && rawDt < 0.5) {
       const instFps = Math.min(240, 1.0 / rawDt);
       this.fpsEma = this.fpsEma === 0 ? instFps : this.fpsEma + (instFps - this.fpsEma) * 0.12;
+
+      if (this.quality <= 2 && this.renderer?.ready && frameCount > 30) {
+        if (this.fpsEma < 47) {
+          this.fpsSlowSec += safeRawDt;
+          this.fpsFastSec = 0;
+          if (this.fpsSlowSec >= 1.4) {
+            this.fpsSlowSec = 0;
+            this.renderer.setAdaptiveScale(this.renderer.adaptiveScale - 0.08);
+          }
+        } else if (this.fpsEma >= 57 && this.renderer.adaptiveScale < 0.999) {
+          this.fpsFastSec += safeRawDt;
+          this.fpsSlowSec = 0;
+          if (this.fpsFastSec >= 4.0) {
+            this.fpsFastSec = 0;
+            this.renderer.setAdaptiveScale(this.renderer.adaptiveScale + 0.06);
+          }
+        } else {
+          this.fpsSlowSec = 0;
+          this.fpsFastSec = 0;
+        }
+      }
     }
 
     if (this.isPlaying) {
