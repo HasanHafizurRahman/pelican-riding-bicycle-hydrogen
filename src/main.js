@@ -430,13 +430,15 @@ class PelicanFilmController {
       const instFps = Math.min(240, 1.0 / rawDt);
       this.fpsEma = this.fpsEma === 0 ? instFps : this.fpsEma + (instFps - this.fpsEma) * 0.12;
 
-      if (this.quality <= 2 && this.renderer?.ready && frameCount > 30) {
-        if (this.fpsEma < 47) {
+      if (this.renderer?.ready && frameCount > 24) {
+        if (this.fpsEma < 48) {
           this.fpsSlowSec += safeRawDt;
           this.fpsFastSec = 0;
-          if (this.fpsSlowSec >= 1.4) {
+          const thresholdSec = this.fpsEma < 36 ? 0.75 : 1.1;
+          const stepDown = this.fpsEma < 36 ? 0.14 : 0.09;
+          if (this.fpsSlowSec >= thresholdSec) {
             this.fpsSlowSec = 0;
-            this.renderer.setAdaptiveScale(this.renderer.adaptiveScale - 0.08);
+            this.renderer.setAdaptiveScale(this.renderer.adaptiveScale - stepDown);
           }
         } else if (this.fpsEma >= 57 && this.renderer.adaptiveScale < 0.999) {
           this.fpsFastSec += safeRawDt;

@@ -71,12 +71,10 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
     float t1 = sqrt(max(b * b + C_TOP, 0.0)) - b;
     if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
 
-    int steps = (uQuality <= 1) ? 14 : (uQuality == 2 ? 20 : 32);
-    int lightSteps = (uQuality <= 1) ? 1 : (uQuality == 2 ? 2 : 3);
+    int steps = (uQuality <= 1) ? 14 : (uQuality == 2 ? 16 : 18);
+    int lightSteps = 1;
     float dt = (t1 - t0) / float(steps);
-    float jitter = (uQuality <= 2)
-        ? 0.22 * interleavedGradientNoise(floor(gl_FragCoord.xy), 0)
-        : 0.38 * interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame);
+    float jitter = ((uQuality <= 2) ? 0.22 : 0.26) * interleavedGradientNoise(floor(gl_FragCoord.xy), 0);
     float t = t0 + dt * jitter;
 
     float mu = dot(rd, uSunDir);
@@ -91,7 +89,7 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
     for (int i = ZERO; i < 32; i++) {
         if (i >= steps) break;
         vec3 cp = ro + rd * t;
-        float sigma = sampleCloudDensity(cp, (uQuality <= 1) ? 3 : 4);
+        float sigma = sampleCloudDensity(cp, 3);
         if (sigma > 0.003) {
             float depth = 0.0;
             for (int j = ZERO; j < 3; j++) {

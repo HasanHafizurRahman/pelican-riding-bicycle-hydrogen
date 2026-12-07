@@ -358,7 +358,7 @@ void main() {
         return;
     }
 
-    int steps = (uQuality == 1) ? 32 : ((uQuality == 2) ? 48 : 68);
+    int steps = (uQuality == 1) ? 32 : ((uQuality == 2) ? 40 : 48);
     vec3 hit = tracePelican(ro, rd, max(hitBox.x, 0.05), hitBox.y, steps);
     bool pelHit = hit.x > 0.0;
 

@@ -9,9 +9,9 @@
  */
 
 const QUALITY_CONFIG = Object.freeze({
-  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 2, maxH: 480, maxDispH: 720, getScale: () => 0.62 }),
-  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 3, maxH: 560, maxDispH: 1080, getScale: () => 0.78 }),
-  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 4, maxH: 1440, maxDispH: 2160, getScale: (dpr) => Math.min(1.5, dpr) }),
+  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 2, maxW: 854, maxH: 480, maxDispW: 1280, maxDispH: 720, getScale: () => 0.62 }),
+  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 2, maxW: 960, maxH: 540, maxDispW: 1280, maxDispH: 720, getScale: () => 0.72 }),
+  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 3, maxW: 1024, maxH: 576, maxDispW: 1280, maxDispH: 720, getScale: (dpr) => Math.min(0.90, dpr * 0.68) }),
 });
 
 const SHARED_UNIFORM_NAMES = Object.freeze([
@@ -785,16 +785,29 @@ export class WebGLFilmRenderer {
     const safeDpr = Math.max(1.0, Math.min(2.0, Number(dpr) || 1.0));
 
     const qCfg = QUALITY_CONFIG[this.quality];
-    const adapt = this.quality <= 2 ? this.adaptiveScale : 1.0;
+    const adapt = this.adaptiveScale;
     const qualityScale = qCfg.getScale(safeDpr) * adapt;
     const bloomMipCount = qCfg.bloomMips;
 
     let canvasHeight = Math.max(120, Math.round(safeCssH * (this.quality <= 1 ? 1.0 : safeDpr)));
     if (qCfg.maxDispH && canvasHeight > qCfg.maxDispH) canvasHeight = qCfg.maxDispH;
-    const canvasWidth = Math.max(160, Math.round((canvasHeight * safeCssW) / safeCssH));
-    let renderHeight = Math.max(120, Math.round(safeCssH * qualityScale));
+    let canvasWidth = Math.max(160, Math.round((canvasHeight * safeCssW) / safeCssH));
+    if (qCfg.maxDispW && canvasWidth > qCfg.maxDispW) {
+      canvasWidth = qCfg.maxDispW;
+      canvasHeight = Math.max(120, Math.round((canvasWidth * safeCssH) / safeCssW));
+    }
+
+    let renderHeight = Math.max(120, Math.round(safeCssH * qCfg.getScale(safeDpr)));
     if (qCfg.maxH && renderHeight > qCfg.maxH) renderHeight = qCfg.maxH;
-    const renderWidth = Math.max(160, Math.round((renderHeight * safeCssW) / safeCssH));
+    let renderWidth = Math.max(160, Math.round((renderHeight * safeCssW) / safeCssH));
+    if (qCfg.maxW && renderWidth > qCfg.maxW) {
+      renderWidth = qCfg.maxW;
+      renderHeight = Math.max(120, Math.round((renderWidth * safeCssH) / safeCssW));
+    }
+    if (adapt < 0.999) {
+      renderWidth = Math.max(160, Math.round(renderWidth * adapt));
+      renderHeight = Math.max(120, Math.round(renderHeight * adapt));
+    }
 
     const unchanged =
       !forceRebuild &&
@@ -819,8 +832,8 @@ export class WebGLFilmRenderer {
 
     this._destroyFBOs();
 
-    const halfW = Math.max(80, renderWidth >> 1);
-    const halfH = Math.max(60, renderHeight >> 1);
+    const halfW = Math.min(480, Math.max(80, renderWidth >> 1));
+    const halfH = Math.min(270, Math.max(60, renderHeight >> 1));
     this.skyFBO = this._createFBO(halfW, halfH);
     this.skyAuxFBO = this._createFBO(halfW, halfH);
     this.worldFBO = this._createFBO(renderWidth, renderHeight);
@@ -1222,7 +1235,6 @@ export class WebGLFilmRenderer {
     const phaseJump = Math.abs(loopPhaseNow - this._lastSkyLoopPhase);
     const mustUpdateSky =
       this._skyDirty ||
-      this.quality >= 2 ||
       this.debugMode !== 0 ||
       shakeMag > 0.0006 ||
       flashMag > 0.01 ||

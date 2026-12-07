@@ -90,7 +90,7 @@ void shadeMountainRange(
     if (p.y > baseViewY + maxHeightView + px * 2.0) return;
 
     float xPx = uWorldX * parallax + (p.x - uHeroOrigin.x) * VIEW_TO_FILM_PX;
-    int detailOct = (uQuality <= 1) ? 2 : 3;
+    int detailOct = 2;
     float h0 = evalMountainHeight(xPx, ampPx, freqPx, seed, detailOct);
     float crestY = baseViewY - h0;
     float edgeAlpha = 1.0 - smoothstep(-px * 1.4, px * 1.4, p.y - crestY);
@@ -98,17 +98,12 @@ void shadeMountainRange(
 
     float epsPx = max(3.5, VIEW_TO_FILM_PX * px * 1.5);
     float dhDx = 0.0;
-    if (uQuality <= 2) {
-        float x1 = xPx + epsPx;
-        float base1 = sin(x1 * freqPx + seed) * ampPx * 0.55
-                    + sin(x1 * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
-                    + cos(x1 * freqPx * 0.46 - seed) * ampPx * 0.34;
-        float h1Approx = (-abs(base1) * 0.95 + base1 * 0.25) * FILM_PX_TO_VIEW;
-        dhDx = -(h1Approx - h0) / (epsPx * FILM_PX_TO_VIEW);
-    } else {
-        float h1 = evalMountainHeight(xPx + epsPx, ampPx, freqPx, seed, detailOct);
-        dhDx = -(h1 - h0) / (epsPx * FILM_PX_TO_VIEW);
-    }
+    float x1 = xPx + epsPx;
+    float base1 = sin(x1 * freqPx + seed) * ampPx * 0.55
+                + sin(x1 * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
+                + cos(x1 * freqPx * 0.46 - seed) * ampPx * 0.34;
+    float h1Approx = (-abs(base1) * 0.95 + base1 * 0.25) * FILM_PX_TO_VIEW;
+    dhDx = -(h1Approx - h0) / (epsPx * FILM_PX_TO_VIEW);
 
     float depthBelow = max(crestY - p.y, 0.0);
     vec2 rockCoord = vec2(xPx * freqPx * 2.4, depthBelow * 9.5 + seed * 3.0);
@@ -399,11 +394,10 @@ void evalWaterBasinPlane(
     vec2 waterXZ = vec2(uWorldX * 0.015 + p.x * planeZ * 0.85, planeZ);
     float footprint = clamp(planeZ * px * 1.4, 0.002, 2.5);
 
-    int waveCount = (uQuality <= 1) ? 3 : (uQuality == 2 ? 4 : 6);
+    int waveCount = 3;
     float ampScale = mix(0.20, 0.95, uWeights[3]) * (1.0 - uWeights[4] * 0.88);
     vec4 waves = vec4(0.0);
-    for (int i = ZERO; i < 6; i++) {
-        if (i >= waveCount) break;
+    for (int i = ZERO; i < 3; i++) {
         float fi = float(i);
         float ang = 0.55 + fi * 2.39996;
         float wl = 3.6 * pow(0.76, fi);
@@ -411,9 +405,7 @@ void evalWaterBasinPlane(
         waves += waterWaveD(waterXZ + vec2(fi * 1.4, fi * 0.9), uTime, vec2(cos(ang), sin(ang)), wl, amp, 2.5, footprint);
     }
 
-    float nearRingW = (uQuality <= 2) ? 0.0 : uRainIntensity * 0.30 * (1.0 - smoothstep(2.2, 6.0, planeZ));
-    vec2 rainSlope = (nearRingW > 0.01) ? evalRainRingsFast(waterXZ * 2.1, footprint, nearRingW) : vec2(0.0);
-    vec3 wN = safeNormalize(vec3(-waves.y - rainSlope.x * 0.25, 1.0, -waves.z - rainSlope.y * 0.25));
+    vec3 wN = safeNormalize(vec3(-waves.y, 1.0, -waves.z));
     vec3 viewRay = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));
     float NoV = max(dot(wN, -viewRay), 0.01);
 
@@ -447,9 +439,7 @@ void evalWaterBasinPlane(
     vec3 waterCol = mix(mix(bodyCol, envRefl, fres) + glint, vec3(0.68, 0.78, 0.86), foam);
 
     if (uWeights[0] > 0.04) {
-        float cellDiff = (uQuality <= 2)
-            ? voronoiSeam2x2(waterXZ * 0.52, 0.82)
-            : (voronoi(waterXZ * 0.52, 0.82).y - voronoi(waterXZ * 0.52, 0.82).x);
+        float cellDiff = voronoiSeam2x2(waterXZ * 0.52, 0.82);
         float seam = exp(-cellDiff * 10.0) * (1.0 - smoothstep(0.15, 0.75, footprint));
         float dryPan = smoothstep(0.45, 0.82, valueNoise(waterXZ * 0.65 + vec2(4.2, 1.7)));
         vec3 saltCrust = mix(vec3(0.58, 0.50, 0.45), vec3(0.92, 0.88, 0.82), saturate(seam * 0.85 + 0.35));
@@ -493,8 +483,8 @@ void main() {
     }
 
     // Soften half-resolution volumetric cloud stippling without blurring stars/sun
-    if (uQuality <= 2 && uDebugMode == 0 && sceneTap.a > 0.02 && p.y > HORIZON_Y - 0.14) {
-        vec2 stepUv = vec2(1.15) / max(uResolution, vec2(1.0));
+    if (uDebugMode == 0 && sceneTap.a > 0.02 && p.y > HORIZON_Y - 0.14) {
+        vec2 stepUv = vec2(1.20) / max(uResolution, vec2(1.0));
         vec3 cloudBlur = 0.25 * (
             texture(uSceneTex, uv + vec2(-stepUv.x, -stepUv.y)).rgb +
             texture(uSceneTex, uv + vec2( stepUv.x, -stepUv.y)).rgb +

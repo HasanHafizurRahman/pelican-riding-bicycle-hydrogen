@@ -70,11 +70,11 @@ vec3 evalHeadlampAndVFX(vec3 ro, vec3 rd, float solidT, vec2 pView, float hScale
                     float path = min(tB - tA, 0.85);
                     addGlow += vec3(1.15, 0.84, 0.42) * lampAlpha * (0.65 + 0.35 * phase) * inCone * falloff * mediumDensity * path * 0.55;
                 } else {
-                    int steps = (uQuality == 2) ? 5 : 14;
+                    int steps = (uQuality == 2) ? 5 : 8;
                     float dt = (tB - tA) / float(steps);
                     float jitter = (interleavedGradientNoise(floor(gl_FragCoord.xy), uFrame) - 0.5) * 0.3 * dt;
                     vec3 rad = vec3(0.0), tr = vec3(1.0);
-                    for (int i = ZERO; i < 14; i++) {
+                    for (int i = ZERO; i < 8; i++) {
                         if (i >= steps) break;
                         vec3 q = ro + rd * (tA + (float(i) + 0.5) * dt + jitter);
                         vec3 dv = q - lampPos;

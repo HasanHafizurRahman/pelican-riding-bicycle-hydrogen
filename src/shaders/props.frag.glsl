@@ -49,13 +49,13 @@ float windGustBend(float seconds, float period, float intensity, float flutterPh
 
 void main() {
     vec3 col = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0).rgb;
-    if (uDebugMode > 0 ||
+    vec2 p = pixelToView(gl_FragCoord.xy) + uCamShake;
+    if (uDebugMode > 0 || p.y > 0.62 || p.y < -0.62 ||
         (uWeights[1] <= 0.08 && uWeights[2] <= 0.08 && uWeights[3] <= 0.08 && uWeights[4] <= 0.08)) {
         fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
     }
 
-    vec2 p = pixelToView(gl_FragCoord.xy) + uCamShake;
     float px = 2.0 / max(uResolution.y, 1.0);
 
     float roadParallax = 0.78;
