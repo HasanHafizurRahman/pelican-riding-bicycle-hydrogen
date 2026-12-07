@@ -160,12 +160,7 @@ void main() {
     vec3 horizonMistCol = evalSkyGradient(safeNormalize(vec3(rd.x, max(rd.y, 0.03), rd.z)));
 
     if (p.y < roadY - px * 2.0) {
-        vec3 outCol = horizonMistCol;
-        if (uDebugMode == 1) outCol = debugNormal(vec3(0.0, 1.0, 0.0));
-        else if (uDebugMode == 2) outCol = vec3(0.2);
-        else if (uDebugMode == 3) outCol = vec3(0.0);
-        else if (uDebugMode == 4) outCol = debugDistance(p.y - roadY);
-        fragColor = vec4(outCol, 1.0);
+        fragColor = vec4(max(horizonMistCol, vec3(0.0)), 1.0);
         return;
     }
 
@@ -177,14 +172,5 @@ void main() {
     vec3 aurora = evalAurora(rd);
 
     vec3 col = skyCol + stars + moon + sun + aurora;
-    if (uDebugMode == 1) {
-        col = debugNormal(safeNormalize(vec3(-rd.x, 0.5, -rd.z)));
-    } else if (uDebugMode == 2) {
-        col = vec3(1.0);
-    } else if (uDebugMode == 3) {
-        col = vec3(luminance(sun + moon), luminance(skyCol), luminance(stars + aurora));
-    } else if (uDebugMode == 4) {
-        col = debugDistance(p.y - roadY);
-    }
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

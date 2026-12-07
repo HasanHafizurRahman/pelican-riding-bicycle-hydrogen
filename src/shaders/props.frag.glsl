@@ -50,7 +50,7 @@ float windGustBend(float seconds, float period, float intensity, float flutterPh
 void main() {
     vec3 col = texelFetch(uSceneTex, ivec2(gl_FragCoord.xy), 0).rgb;
     vec2 p = pixelToView(gl_FragCoord.xy) + uCamShake;
-    if (uDebugMode > 0 || p.y > 0.62 || p.y < -0.62 ||
+    if (p.y > 0.62 || p.y < -0.62 ||
         (uWeights[1] <= 0.08 && uWeights[2] <= 0.08 && uWeights[3] <= 0.08 && uWeights[4] <= 0.08)) {
         fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
@@ -77,16 +77,19 @@ void main() {
             vec2 sp = vec2(lp.x - sway * smoothstep(0.0, h, lp.y) * 0.55, lp.y);
             float mainMass = sdEllipse(sp - vec2(-0.008, h * 0.42), vec2(0.068, h * 0.46));
             float sideLobe = sdCircle(sp - vec2(0.048, h * 0.30), h * 0.32);
-            float leafCurl = (fbm(vec2(sp.x * 34.0 + cid * 7.1, sp.y * 38.0), 2) - 0.5) * 0.038
-                           + (valueNoise(sp * 78.0 + vec2(cid * 3.0)) - 0.5) * 0.015;
-            float mask = fillAA(min(mainMass, sideLobe) + leafCurl, px * 1.35) * uWeights[1] * 0.94;
-            if (mask > 0.01) {
-                float leafTex = valueNoise(sp * 64.0 + vec2(cid * 5.2, 1.7));
-                float topLit = smoothstep(-0.01, h * 0.82, sp.y + (leafTex - 0.5) * 0.035);
-                vec3 grassCol = mix(vec3(0.018, 0.058, 0.024), vec3(0.115, 0.255, 0.048), topLit) * (0.80 + 0.38 * leafTex);
-                float flw = smoothstep(0.84, 0.94, valueNoise(sp * 95.0 + vec2(cid * 13.7)));
-                grassCol = mix(grassCol, vec3(0.75, 0.62, 0.24), flw * topLit * 0.65);
-                col = mix(col, grassCol, mask);
+            float bushBase = min(mainMass, sideLobe);
+            if (bushBase < 0.045) {
+                float leafCurl = (fbm(vec2(sp.x * 34.0 + cid * 7.1, sp.y * 38.0), 2) - 0.5) * 0.038
+                               + (valueNoise(sp * 78.0 + vec2(cid * 3.0)) - 0.5) * 0.015;
+                float mask = fillAA(bushBase + leafCurl, px * 1.35) * uWeights[1] * 0.94;
+                if (mask > 0.01) {
+                    float leafTex = valueNoise(sp * 64.0 + vec2(cid * 5.2, 1.7));
+                    float topLit = smoothstep(-0.01, h * 0.82, sp.y + (leafTex - 0.5) * 0.035);
+                    vec3 grassCol = mix(vec3(0.018, 0.058, 0.024), vec3(0.115, 0.255, 0.048), topLit) * (0.80 + 0.38 * leafTex);
+                    float flw = smoothstep(0.84, 0.94, valueNoise(sp * 95.0 + vec2(cid * 13.7)));
+                    grassCol = mix(grassCol, vec3(0.75, 0.62, 0.24), flw * topLit * 0.65);
+                    col = mix(col, grassCol, mask);
+                }
             }
         }
 
@@ -110,17 +113,19 @@ void main() {
                 float dBase = min(sdEllipse(rot2(-0.20) * c1, vec2(0.072, 0.038)),
                                   min(sdEllipse(rot2(-0.12) * c2, vec2(0.055, 0.028)),
                                       sdCircle(c3, 0.032)));
-                float flutter = uTime * 0.45;
-                float leafBreak = (fbm(lp * 28.0 + vec2(flutter + cid * 3.9, 1.3), 2) - 0.5) * 0.042
-                                + (valueNoise(lp * 68.0 + vec2(flutter * 1.4, -0.5)) - 0.5) * 0.016;
-                float crownMask = fillAA(dBase + leafBreak, px * 1.4) * w * 0.92;
-                if (crownMask > 0.01) {
-                    float dapple = valueNoise(lp * 56.0 + vec2(flutter, cid * 2.1));
-                    vec3 leafCol = (mod(abs(cid), 2.0) < 0.5)
-                        ? mix(vec3(0.55, 0.18, 0.022), vec3(0.92, 0.52, 0.065), dapple)
-                        : mix(vec3(0.38, 0.038, 0.020), vec3(0.76, 0.16, 0.042), dapple);
-                    leafCol *= 0.78 + 0.42 * smoothstep(-0.035, 0.045, c1.y + (dapple - 0.5) * 0.03);
-                    col = mix(col, leafCol, crownMask);
+                if (dBase < 0.045) {
+                    float flutter = uTime * 0.45;
+                    float leafBreak = (fbm(lp * 28.0 + vec2(flutter + cid * 3.9, 1.3), 2) - 0.5) * 0.042
+                                    + (valueNoise(lp * 68.0 + vec2(flutter * 1.4, -0.5)) - 0.5) * 0.016;
+                    float crownMask = fillAA(dBase + leafBreak, px * 1.4) * w * 0.92;
+                    if (crownMask > 0.01) {
+                        float dapple = valueNoise(lp * 56.0 + vec2(flutter, cid * 2.1));
+                        vec3 leafCol = (mod(abs(cid), 2.0) < 0.5)
+                            ? mix(vec3(0.55, 0.18, 0.022), vec3(0.92, 0.52, 0.065), dapple)
+                            : mix(vec3(0.38, 0.038, 0.020), vec3(0.76, 0.16, 0.042), dapple);
+                        leafCol *= 0.78 + 0.42 * smoothstep(-0.035, 0.045, c1.y + (dapple - 0.5) * 0.03);
+                        col = mix(col, leafCol, crownMask);
+                    }
                 }
             }
 
@@ -159,18 +164,20 @@ void main() {
                 float tPhase = fract(droopY * 5.0);
                 float tierTooth = 0.60 + 0.44 * (1.0 - tPhase);
                 float maxHalfW = (0.048 + 0.018 * hash11(cid * 11.3)) * (1.0 - smoothstep(0.0, 1.0, droopY));
-                float needleFringe = (fbm(vec2(lp.x * 48.0 + cid * 9.1, lp.y * 64.0), 2) - 0.5) * 0.020
-                                   + (valueNoise(lp * 110.0) - 0.5) * 0.008;
-                float halfSpan = max(maxHalfW * tierTooth + needleFringe, 0.001);
-                float dVert = max(h * 0.08 - lp.y, lp.y - (h + needleFringe * 0.4));
-                float mask = fillAA(max(abs(lp.x) - halfSpan, dVert), px * 1.25) * w * 0.95;
-                if (mask > 0.01) {
-                    float boughSnow = smoothstep(0.28, 0.76, tPhase) * smoothstep(-0.2, 0.5, uY);
-                    float frostN = valueNoise(vec2(lp.x * 52.0 + cid * 3.0, lp.y * 70.0));
-                    float snowAmt = saturate(boughSnow * (0.45 + 0.65 * frostN) + smoothstep(0.76, 0.96, uY) * 0.48);
-                    vec3 darkBough = vec3(0.012, 0.028, 0.052) * (0.7 + 0.5 * frostN);
-                    vec3 moonSnow = mix(vec3(0.32, 0.46, 0.66), vec3(0.68, 0.78, 0.90), frostN);
-                    col = mix(col, mix(darkBough, moonSnow, snowAmt), mask);
+                if (abs(lp.x) < maxHalfW * tierTooth + 0.025) {
+                    float needleFringe = (fbm(vec2(lp.x * 48.0 + cid * 9.1, lp.y * 64.0), 2) - 0.5) * 0.020
+                                       + (valueNoise(lp * 110.0) - 0.5) * 0.008;
+                    float halfSpan = max(maxHalfW * tierTooth + needleFringe, 0.001);
+                    float dVert = max(h * 0.08 - lp.y, lp.y - (h + needleFringe * 0.4));
+                    float mask = fillAA(max(abs(lp.x) - halfSpan, dVert), px * 1.25) * w * 0.95;
+                    if (mask > 0.01) {
+                        float boughSnow = smoothstep(0.28, 0.76, tPhase) * smoothstep(-0.2, 0.5, uY);
+                        float frostN = valueNoise(vec2(lp.x * 52.0 + cid * 3.0, lp.y * 70.0));
+                        float snowAmt = saturate(boughSnow * (0.45 + 0.65 * frostN) + smoothstep(0.76, 0.96, uY) * 0.48);
+                        vec3 darkBough = vec3(0.012, 0.028, 0.052) * (0.7 + 0.5 * frostN);
+                        vec3 moonSnow = mix(vec3(0.32, 0.46, 0.66), vec3(0.68, 0.78, 0.90), frostN);
+                        col = mix(col, mix(darkBough, moonSnow, snowAmt), mask);
+                    }
                 }
             }
         }

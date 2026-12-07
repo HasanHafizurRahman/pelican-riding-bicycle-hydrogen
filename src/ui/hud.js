@@ -2,8 +2,7 @@
  * Cinema HUD & Intro Overlay Controller for Pelican & Spokes.
  * Preserves the original dataset contract (`data-state`, `data-chapter`,
  * `data-pace`, `data-audio`), keyboard shortcuts, and mobile responsiveness,
- * while adding WebGL2 Quality tier, Debug View, Cinema HUD toggle, and
- * fallback diagnostics.
+ * while adding WebGL2 Quality tier, Cinema HUD toggle, and fallback diagnostics.
  */
 
 export const DEFAULT_CHAPTERS = Object.freeze([
@@ -21,14 +20,6 @@ export const QUALITY_TIERS = Object.freeze([
   { value: 3, key: 'high', label: 'High' },
 ]);
 
-export const DEBUG_VIEWS = Object.freeze([
-  { value: 0, key: 'final', label: 'Final' },
-  { value: 1, key: 'normals', label: 'Normals' },
-  { value: 2, key: 'depth', label: 'Depth' },
-  { value: 3, key: 'lighting', label: 'Lighting' },
-  { value: 4, key: 'steps', label: 'SDF/Steps' },
-]);
-
 const PACE_OPTIONS = Object.freeze([
   { value: 'auto', label: 'Auto Pace' },
   { value: 'slow', label: 'Slow' },
@@ -40,15 +31,6 @@ const QUALITY_KEY_TO_TIER = Object.freeze({
   medium: 2,
   med: 2,
   high: 3,
-});
-
-const DEBUG_KEY_TO_MODE = Object.freeze({
-  final: 0,
-  normals: 1,
-  depth: 2,
-  lighting: 3,
-  steps: 4,
-  sdf: 4,
 });
 
 /**
@@ -68,28 +50,6 @@ function normalizeQuality(value) {
     const num = Number(trimmed);
     if (Number.isFinite(num) && num >= 1 && num <= 3) {
       return /** @type {1|2|3} */ (Math.round(num));
-    }
-  }
-  return null;
-}
-
-/**
- * Normalizes a debug mode input (0..4 or key name) to 0..4.
- * @param {number|string|undefined|null} value
- * @returns {0|1|2|3|4|null}
- */
-function normalizeDebugMode(value) {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    const rounded = Math.round(value);
-    if (rounded >= 0 && rounded <= 4) return /** @type {0|1|2|3|4} */ (rounded);
-    return null;
-  }
-  if (typeof value === 'string') {
-    const trimmed = value.trim().toLowerCase();
-    if (trimmed in DEBUG_KEY_TO_MODE) return DEBUG_KEY_TO_MODE[trimmed];
-    const num = Number(trimmed);
-    if (Number.isFinite(num) && num >= 0 && num <= 4) {
-      return /** @type {0|1|2|3|4} */ (Math.round(num));
     }
   }
   return null;
@@ -157,7 +117,6 @@ function makeButton({ className, text, dataset, ariaLabel }) {
  * @param {(chapterIndex: number) => void} [callbacks.onChapterSelect]
  * @param {(loopPhase: number) => void} [callbacks.onScrub]
  * @param {(quality: 1|2|3) => void} [callbacks.onQualityChange]
- * @param {(debugMode: 0|1|2|3|4) => void} [callbacks.onDebugModeChange]
  * @param {(hudHidden: boolean) => void} [callbacks.onHudToggle]
  * @param {Array<{ id: string, title: string }>} [callbacks.chapters]
  * @returns {{
@@ -185,7 +144,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
   let hasStarted = autostart;
   let hudHidden = false;
   let activeQuality = 2;
-  let activeDebugMode = 0;
   let isScrubbing = false;
   let lastScrubAt = 0;
   let bellTimeoutId = null;
@@ -232,7 +190,7 @@ export function createCinemaUI(rootEl, callbacks = {}) {
         <button type="button" id="btn-start-sound" class="btn-primary">Begin with Sound</button>
         <button type="button" id="btn-start-silent" class="btn-ghost">Watch Silently</button>
       </div>
-      <p class="intro-shortcuts">Space Play/Pause &middot; M Sound &middot; B Bell &middot; 1&ndash;6 Chapters &middot; H Cinema HUD &middot; V Debug</p>
+      <p class="intro-shortcuts">Space Play/Pause &middot; M Sound &middot; B Bell &middot; 1&ndash;6 Chapters &middot; H Cinema HUD</p>
     </div>
   `;
   rootEl.appendChild(introOverlay);
@@ -270,10 +228,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
           <span class="cluster-label">Quality</span>
           <div class="segmented-group" id="quality-group" role="group" aria-label="Render quality"></div>
         </div>
-        <div class="controls-cluster">
-          <span class="cluster-label">View</span>
-          <div class="segmented-group" id="debug-group" role="group" aria-label="Debug view"></div>
-        </div>
       </div>
     </footer>
   `;
@@ -303,7 +257,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
   const hudToggleBtn = /** @type {HTMLButtonElement} */ (hud.querySelector('#btn-hud-toggle'));
   const paceGroupEl = /** @type {HTMLElement} */ (hud.querySelector('#pace-group'));
   const qualityGroupEl = /** @type {HTMLElement} */ (hud.querySelector('#quality-group'));
-  const debugGroupEl = /** @type {HTMLElement} */ (hud.querySelector('#debug-group'));
 
   // Populate Chapter Stops
   const chapterStopButtons = chapters.map((ch, idx) => {
@@ -351,38 +304,11 @@ export function createCinemaUI(rootEl, callbacks = {}) {
     return btn;
   });
 
-  // Populate Debug View Buttons (0=Final, 1=Normals, 2=Depth, 3=Lighting, 4=SDF/Steps)
-  const debugButtons = DEBUG_VIEWS.map((view) => {
-    const isDefault = view.value === activeDebugMode;
-    const btn = makeButton({
-      className: `ctrl-btn ctrl-btn-compact${isDefault ? ' active' : ''}`,
-      text: view.label,
-      dataset: { debug: String(view.value), debugKey: view.key },
-    });
-    btn.setAttribute('aria-pressed', isDefault ? 'true' : 'false');
-    btn.addEventListener('click', () => {
-      syncDebugButtons(view.value);
-      callbacks.onDebugModeChange?.(view.value);
-    });
-    debugGroupEl.appendChild(btn);
-    return btn;
-  });
-
   function syncQualityButtons(tier) {
     activeQuality = tier;
     rootEl.dataset.quality = String(tier);
     for (const btn of qualityButtons) {
       const match = Number(btn.dataset.quality) === tier;
-      btn.classList.toggle('active', match);
-      btn.setAttribute('aria-pressed', match ? 'true' : 'false');
-    }
-  }
-
-  function syncDebugButtons(mode) {
-    activeDebugMode = mode;
-    rootEl.dataset.debug = String(mode);
-    for (const btn of debugButtons) {
-      const match = Number(btn.dataset.debug) === mode;
       btn.classList.toggle('active', match);
       btn.setAttribute('aria-pressed', match ? 'true' : 'false');
     }
@@ -428,7 +354,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
   rootEl.dataset.pace = 'auto';
   rootEl.dataset.audio = 'off';
   rootEl.dataset.quality = String(activeQuality);
-  rootEl.dataset.debug = String(activeDebugMode);
   rootEl.dataset.hud = 'visible';
 
   // Wire button & scrubber handlers
@@ -492,11 +417,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
     } else if (key === 'Escape' && hudHidden && hasStarted) {
       setHudHidden(false);
       callbacks.onHudToggle?.(false);
-    } else if (key === 'v' || key === 'V' || key === 'd' || key === 'D') {
-      const step = e.shiftKey ? DEBUG_VIEWS.length - 1 : 1;
-      const nextMode = /** @type {0|1|2|3|4} */ ((activeDebugMode + step) % DEBUG_VIEWS.length);
-      syncDebugButtons(nextMode);
-      callbacks.onDebugModeChange?.(nextMode);
     }
   };
   window.addEventListener('keydown', handleKeyDown);
@@ -528,11 +448,6 @@ export function createCinemaUI(rootEl, callbacks = {}) {
     const nextQuality = normalizeQuality(snapshot.quality ?? snapshot.qualityTier);
     if (nextQuality !== null && nextQuality !== activeQuality) {
       syncQualityButtons(nextQuality);
-    }
-
-    const nextDebug = normalizeDebugMode(snapshot.debugMode);
-    if (nextDebug !== null && nextDebug !== activeDebugMode) {
-      syncDebugButtons(nextDebug);
     }
 
     if (snapshot.chapterTitle) {

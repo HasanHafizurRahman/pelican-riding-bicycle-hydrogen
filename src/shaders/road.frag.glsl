@@ -261,23 +261,10 @@ void main() {
             roadLit = mix(roadLit, underArch, voidMask);
         }
 
-        if (uDebugMode == 0) {
-            col = mix(col, roadLit, roadMask);
-        } else if (uDebugMode == 1) {
-            col = mix(col, debugNormal(surfN), roadMask);
-        } else if (uDebugMode == 2) {
-            col = mix(col, vec3(clamp(0.06 + (1.0 - roadW) * 0.14, 0.02, 0.24)), roadMask);
-        } else if (uDebugMode == 3) {
-            col = mix(col, vec3(luminance(roadAlbedo * directL + headlampRoad), luminance(roadAlbedo * skyFill), luminance(puddleSpec + lampPool)), roadMask);
-        }
+        col = mix(col, roadLit, roadMask);
     }
 
-    if (uDebugMode == 0) {
-        float horizonBand = exp(-sq((p.y - HORIZON_Y) / 0.16)) * uFogAlpha * 0.22;
-        col = mix(col, skyHorizonCol, horizonBand);
-    } else if (uDebugMode == 4 && p.y <= HORIZON_Y) {
-        col = debugDistance(p.y - roadY);
-    }
-
+    float horizonBand = exp(-sq((p.y - HORIZON_Y) / 0.16)) * uFogAlpha * 0.22;
+    col = mix(col, skyHorizonCol, horizonBand);
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

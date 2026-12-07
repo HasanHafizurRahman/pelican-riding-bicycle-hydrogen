@@ -247,7 +247,6 @@ REQUIRED_COMMON_UNIFORMS: list[str] = [
     "uTime",
     "uFrame",
     "uQuality",
-    "uDebugMode",
     "uWorldX",
     "uLoopPhase",
     "uTerrainAmp",

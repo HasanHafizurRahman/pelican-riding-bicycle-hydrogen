@@ -52,15 +52,34 @@ float sampleCloudDensity(vec3 cp, int octaves) {
     float curl = valueNoise(q * 0.55 + vec3(2.1, 0.0, -1.7)) - 0.5;
     q.xz += vec2(curl * 0.68, -curl * 0.54);
 
-    float nRaw = cloudFbm3(q, octaves);
-    float n = clamp(0.5 + (nRaw - 0.5) * 2.15, 0.0, 1.0);
+    float n1 = valueNoise(q);
     float cov = clamp(0.30 + 0.54 * uCloudDensity, 0.14, 0.90);
+    if (octaves > 1) {
+        // Exact algebraic upper bound of cloudFbm3 remaining octaves so empty sky skips 3D fBm cost cleanly
+        float maxRaw = (octaves == 2) ? (0.66 * n1 + 0.34)
+                     : ((octaves == 3) ? (0.56 * n1 + 0.44) : min(0.56 * n1 + 0.53, 1.0));
+        if ((0.5 + (maxRaw - 0.5) * 2.15) * profile <= (1.0 - cov) + 0.001) return 0.0;
+    }
+
+    float nRaw = n1;
+    if (octaves == 2) {
+        float n2 = valueNoise(q * 2.09 + vec3(3.7, -1.9, 2.6));
+        nRaw = 0.66 * n1 + 0.34 * n2;
+    } else if (octaves >= 3) {
+        float n2 = valueNoise(q * 2.09 + vec3(3.7, -1.9, 2.6));
+        float n3 = valueNoise(q * 4.27 - vec3(2.9, 1.5, -3.8));
+        nRaw = 0.56 * n1 + 0.29 * n2 + 0.15 * n3;
+        if (octaves >= 4) {
+            float n4 = valueNoise(q * 8.51 + vec3(1.4, 4.1, -2.3));
+            nRaw = clamp(nRaw + (n4 - 0.5) * 0.18, 0.0, 1.0);
+        }
+    }
+    float n = clamp(0.5 + (nRaw - 0.5) * 2.15, 0.0, 1.0);
     float d = saturate((n * profile - (1.0 - cov)) / max(cov, 0.05));
     return d * (4.0 + 5.4 * uCloudDensity);
 }
 
-vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
-    stepRatio = 0.0;
+vec4 evalVolumetricClouds(vec3 rd, vec2 p) {
     if (uCloudDensity <= 0.02 || rd.y <= -0.015) return vec4(0.0, 0.0, 0.0, 1.0);
 
     vec3 ro = vec3(0.0, CLOUD_R_EARTH, 0.0);
@@ -72,9 +91,9 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
     if (t1 <= t0) return vec4(0.0, 0.0, 0.0, 1.0);
 
     int steps = (uQuality <= 1) ? 14 : (uQuality == 2 ? 16 : 18);
-    int lightSteps = 1;
+    int lightSteps = (uQuality <= 2) ? 1 : 2;
     float dt = (t1 - t0) / float(steps);
-    float jitter = ((uQuality <= 2) ? 0.22 : 0.26) * interleavedGradientNoise(floor(gl_FragCoord.xy), 0);
+    float jitter = ((uQuality <= 1) ? 0.32 : 0.38) * interleavedGradientNoise(floor(gl_FragCoord.xy), 0);
     float t = t0 + dt * jitter;
 
     float mu = dot(rd, uSunDir);
@@ -84,17 +103,16 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
 
     vec3 radiance = vec3(0.0);
     vec3 transmittance = vec3(1.0);
-    int usedSteps = 0;
 
     for (int i = ZERO; i < 32; i++) {
         if (i >= steps) break;
         vec3 cp = ro + rd * t;
-        float sigma = sampleCloudDensity(cp, 3);
+        float sigma = sampleCloudDensity(cp, (uQuality <= 1) ? 3 : 4);
         if (sigma > 0.003) {
             float depth = 0.0;
             for (int j = ZERO; j < 3; j++) {
                 if (j >= lightSteps) break;
-                depth += sampleCloudDensity(cp + uSunDir * (0.14 + 0.28 * float(j)), 2) * 0.28;
+                depth += sampleCloudDensity(cp + uSunDir * (0.14 + 0.28 * float(j)), (j == 0) ? 2 : 1) * 0.28;
             }
             float h = clamp((length(cp) - CLOUD_R_BOT) / (CLOUD_R_TOP - CLOUD_R_BOT), 0.0, 1.0);
             float directAtten = mix(exp(-depth), beerPowder(depth), 0.5 - 0.5 * mu);
@@ -109,11 +127,9 @@ vec4 evalVolumetricClouds(vec3 rd, vec2 p, out float stepRatio) {
 
             volumeStep(radiance, transmittance, vec3(sigma), sigma * (sunLight + ambient + stormFlash), dt);
         }
-        usedSteps++;
         if (transmittance.x < 0.015) break;
         t += dt;
     }
-    stepRatio = float(usedSteps) / float(steps);
     float fade = smoothstep(-0.01, 0.10, rd.y) * exp(-0.052 * max(t0 - 2.8, 0.0));
     radiance *= fade;
     float finalT = mix(1.0, transmittance.x, fade);
@@ -158,19 +174,13 @@ void main() {
     float roadY;
     evalRoadSurfaceY(p.x, roadY);
 
-    if (p.y < roadY - px * 2.0 || (uDebugMode > 0 && uDebugMode != 4)) {
-        fragColor = vec4(max(col, vec3(0.0)), 0.0);
+    if (p.y < roadY - px * 2.0) {
+        fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
     }
 
     vec3 rd = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));
-    float cloudStepRatio = 0.0;
-    vec4 clouds = evalVolumetricClouds(rd, p, cloudStepRatio);
+    vec4 clouds = evalVolumetricClouds(rd, p);
     col = col * clouds.a + clouds.rgb + evalLightningBolt(p);
-
-    if (uDebugMode == 4 && p.y > HORIZON_Y) {
-        col = debugHeat(cloudStepRatio);
-    }
-    float cloudCov = (uDebugMode == 0) ? clamp(1.0 - clouds.a, 0.0, 1.0) : 0.0;
-    fragColor = vec4(max(col, vec3(0.0)), cloudCov);
+    fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

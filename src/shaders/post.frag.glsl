@@ -45,22 +45,6 @@ vec3 tonemapAgXBlend(vec3 c, float punchyMix) {
 void main() {
   vec2 uv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), 0.0, 1.0);
   vec3 scene = sanitizePostHdr(texture(uSceneTex, uv).rgb);
-
-  if (uDebugMode > 0) {
-    // 1: Normals, 2: Depth, 3: Lighting split, 4: SDF contours / Step heatmap
-    if (uDebugMode == 1) {
-      vec3 srgbNorm = linearToSrgb(clamp(scene, 0.0, 1.0));
-      fragColor = vec4(clamp(srgbNorm, 0.0, 1.0), 1.0);
-    } else if (uDebugMode == 3) {
-      vec3 srgbLight = linearToSrgb(clamp(tonemapNeutral(scene), 0.0, 1.0));
-      fragColor = vec4(clamp(srgbLight, 0.0, 1.0), 1.0);
-    } else {
-      // Depth (2) and SDF/Steps (4) emit direct perceptual heat/contour colors
-      fragColor = vec4(clamp(scene, 0.0, 1.0), 1.0);
-    }
-    return;
-  }
-
   vec3 bloom = sanitizePostHdr(texture(uBloomTex, uv).rgb);
   vec3 hdr = scene + bloom * max(uBloomIntensity, 0.0);
   hdr *= max(uExposure, 0.01);

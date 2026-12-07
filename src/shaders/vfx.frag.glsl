@@ -44,7 +44,7 @@ vec3 evalHeadlampAndVFX(vec3 ro, vec3 rd, float solidT, vec2 pView, float hScale
     vec3 addGlow = vec3(0.0);
 
     float lampAlpha = uHeadlampData.z * uHeadlampData.w;
-    if (lampAlpha > 0.02) {
+    if (lampAlpha > 0.14) {
         vec3 lampPos = vec3(uHeadlampData.xy, 0.0);
         vec3 beamDir = safeNormalize(vec3(uHeadlampDir.xy, 0.0));
         float range = max(uHeadlampDir.z, 2.0);
@@ -328,7 +328,7 @@ void main() {
     float hScale = (uHeroScale > 1e-4) ? uHeroScale : 0.328;
 
     // 1. Hardware-filtered silky planar Hero reflection in water & wet asphalt
-    if (uDebugMode == 0 && uWaterAlpha > 0.06 && p.y < uHeroOrigin.y + 0.12) {
+    if (uWaterAlpha > 0.06 && p.y < uHeroOrigin.y + 0.12) {
         float heroTerrY = sampleTerrainGLSL(uWorldX, uTerrainAmp, uTerrainFreq).x;
         float localTerrY = sampleTerrainGLSL(uWorldX + (p.x - uHeroOrigin.x) * 360.0, uTerrainAmp, uTerrainFreq).x;
         float roadY = uHeroOrigin.y - (localTerrY - heroTerrY) * HERO_VIEW_PX;
@@ -355,19 +355,17 @@ void main() {
     col = mix(col, hero.rgb, hero.a);
 
     // 3. Volumetric Headlamp, Breath Vapor, Bell Pulse, Weather VFX & Foreground Grass
-    if (uDebugMode == 0) {
-        vec3 roP = vec3((HERO_CAM_ORIGIN_P - uHeroOrigin) / hScale, HERO_CAM_Z_VIEW / hScale);
-        vec3 rdP = safeNormalize(vec3((p - uHeroOrigin) / hScale, 0.0) - roP);
-        mat2 invP = rot2(-uHeroPitch);
-        vec3 ro = vec3(invP * roP.xy, roP.z);
-        vec3 rd = vec3(invP * rdP.xy, rdP.z);
-        float solidT = (hero.a > 0.5) ? 2.5 : 1e5;
+    vec3 roP = vec3((HERO_CAM_ORIGIN_P - uHeroOrigin) / hScale, HERO_CAM_Z_VIEW / hScale);
+    vec3 rdP = safeNormalize(vec3((p - uHeroOrigin) / hScale, 0.0) - roP);
+    mat2 invP = rot2(-uHeroPitch);
+    vec3 ro = vec3(invP * roP.xy, roP.z);
+    vec3 rd = vec3(invP * rdP.xy, rdP.z);
+    float solidT = (hero.a > 0.5) ? 2.5 : 1e5;
 
-        col += evalHeadlampAndVFX(ro, rd, solidT, p, hScale);
-        col += evalWeatherVFX(p, hScale);
-        vec4 grass = evalForegroundGrass(p);
-        col = mix(col, grass.rgb, grass.a);
-    }
+    col += evalHeadlampAndVFX(ro, rd, solidT, p, hScale);
+    col += evalWeatherVFX(p, hScale);
+    vec4 grass = evalForegroundGrass(p);
+    col = mix(col, grass.rgb, grass.a);
 
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

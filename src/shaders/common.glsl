@@ -21,7 +21,6 @@ uniform vec2  uResolution;   // Canvas framebuffer width, height in pixels
 uniform float uTime;         // Elapsed simulation time in seconds
 uniform int   uFrame;        // Monotonic frame counter
 uniform int   uQuality;      // 1 = Low, 2 = Medium, 3 = High
-uniform int   uDebugMode;    // 0 = Final, 1 = Normals, 2 = Depth, 3 = Lighting, 4 = SDF/Steps
 uniform float uWorldX;       // Horizontal distance traveled along road (world px)
 uniform float uLoopPhase;    // Normalized 6-chapter film loop phase in [0, 1)
 uniform float uTerrainAmp;   // Current terrain vertical amplitude (px)

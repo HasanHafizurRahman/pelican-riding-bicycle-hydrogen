@@ -258,8 +258,7 @@ vec2 featherSheen(vec3 T, vec3 n, vec3 L, vec3 V, float lod) {
                 pow(sqrt(max(1.0 - tb * tb, 0.0)), mix(8.0, 22.0, lod))) * ndl;
 }
 
-vec3 shadePelicanHit(vec3 p, vec3 n, vec3 v, float rawMat, float footprint,
-                     out vec3 outKey, out vec3 outFill, out vec3 outSpec) {
+vec3 shadePelicanHit(vec3 p, vec3 n, vec3 v, float rawMat, float footprint) {
     float matId = floor(rawMat);
     float aux = fract(rawMat) / 0.99;
 
@@ -331,10 +330,8 @@ vec3 shadePelicanHit(vec3 p, vec3 n, vec3 v, float rawMat, float footprint,
     vec3 fillHemi = albedo * hemisphereLight(nShade, skyFillCol, gndBounceCol) * ao;
     vec3 rimGlow = rimCol * rimFres * 0.38;
 
-    outKey  = directKey + sssExtra + uLightningFlash * albedo * 0.85;
-    outFill = fillHemi;
-    outSpec = specExtra + rimGlow;
-    return outKey + outFill + outSpec;
+    return directKey + sssExtra + uLightningFlash * albedo * 0.85
+         + fillHemi + specExtra + rimGlow;
 }
 
 void main() {
@@ -358,7 +355,7 @@ void main() {
         return;
     }
 
-    int steps = (uQuality == 1) ? 32 : ((uQuality == 2) ? 40 : 48);
+    int steps = (uQuality == 1) ? 36 : ((uQuality == 2) ? 48 : 64);
     vec3 hit = tracePelican(ro, rd, max(hitBox.x, 0.05), hitBox.y, steps);
     bool pelHit = hit.x > 0.0;
 
@@ -374,13 +371,7 @@ void main() {
     vec3 pHit = ro + rd * hit.x;
     vec3 nHit = calcPelicanNormal(pHit, clamp(0.0003 * hit.x, 0.0007, 0.0025));
     float footprint = (2.0 * hit.x) / (max(uResolution.y, 1.0) * HERO_CAM_Z_VIEW);
-
-    vec3 k, f, s;
-    vec3 col = shadePelicanHit(pHit, nHit, -rd, hit.y, footprint, k, f, s);
-    if (uDebugMode == 1) col = debugNormal(nHit);
-    else if (uDebugMode == 2) col = debugHeat(saturate((hit.x - hitBox.x) / max(hitBox.y - hitBox.x, 0.15)));
-    else if (uDebugMode == 3) col = vec3(luminance(k), luminance(f), luminance(s));
-    else if (uDebugMode == 4) col = debugHeat(saturate(hit.z / float(steps)));
+    vec3 col = shadePelicanHit(pHit, nHit, -rd, hit.y, footprint);
 
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

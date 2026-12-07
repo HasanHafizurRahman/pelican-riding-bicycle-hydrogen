@@ -2,7 +2,7 @@
  * @fileoverview Application entrypoint for "Pelican & Spokes" (WebGL2 + Web Audio).
  *
  * Reads query parameters (`?autostart=1`, `?chapter=0..5`, `?pace=auto|slow|fast`,
- * `?quality=1|2|3`, `?debug=0..4`), instantiates Cinema UI, SoundscapeEngine,
+ * `?quality=1|2|3`), instantiates Cinema UI, SoundscapeEngine,
  * PelicanRig, StormController, and WebGLFilmRenderer, runs the animation loop,
  * and exposes `window.__PELICAN_DEBUG__` for automated verification.
  */
@@ -16,7 +16,6 @@ import {
   WebGLFilmRenderer,
   computeHeroViewMetrics,
   normalizeQualityTier,
-  normalizeDebugMode,
 } from './render/webglRenderer.js';
 
 const BASE_LOOP_DURATION_SEC = 96;
@@ -32,7 +31,6 @@ function parseBootParams() {
       chapterIndex: null,
       paceMode: 'auto',
       quality: 1,
-      debugMode: 0,
     };
   }
 
@@ -57,9 +55,8 @@ function parseBootParams() {
     rawPace === 'slow' || rawPace === 'fast' || rawPace === 'auto' ? rawPace : 'auto';
 
   const quality = normalizeQualityTier(params.get('quality') ?? 1);
-  const debugMode = normalizeDebugMode(params.get('debug') ?? 0);
 
-  return { autostart, chapterIndex, paceMode, quality, debugMode };
+  return { autostart, chapterIndex, paceMode, quality };
 }
 
 class PelicanFilmController {
@@ -75,7 +72,6 @@ class PelicanFilmController {
     this.isPlaying = boot.autostart;
     this.paceMode = boot.paceMode;
     this.quality = boot.quality;
-    this.debugMode = boot.debugMode;
     this.hudHidden = false;
 
     this.loopPhase =
@@ -130,7 +126,6 @@ class PelicanFilmController {
       onChapterSelect: (idx) => this.jumpToChapter(idx),
       onScrub: (phase) => this.scrubToPhase(phase),
       onQualityChange: (q) => this.setQuality(q),
-      onDebugModeChange: (d) => this.setDebugMode(d),
       onHudToggle: (hidden) => {
         this.hudHidden = Boolean(hidden);
         this.emitSnapshot();
@@ -149,7 +144,6 @@ class PelicanFilmController {
     try {
       this.renderer = new WebGLFilmRenderer(this.ui.canvas, {
         quality: this.quality,
-        debugMode: this.debugMode,
         onContextLost: () => {
           this.ui.showFallbackBanner('WebGL2 context lost. Waiting for GPU restore…');
         },
@@ -269,6 +263,8 @@ class PelicanFilmController {
     if (!Number.isFinite(n)) return;
     const clamped = ((Math.floor(n) % CHAPTER_COUNT) + CHAPTER_COUNT) % CHAPTER_COUNT;
     this.loopPhase = clamped / CHAPTER_COUNT + 0.015;
+    this.fpsSlowSec = 0;
+    this.fpsFastSec = 0;
     this.needsRedraw = true;
     if (!this.isPlaying) {
       this.updateSimulation(0);
@@ -293,16 +289,6 @@ class PelicanFilmController {
     this.fpsEma = 0;
     this.fpsSlowSec = 0;
     this.fpsFastSec = 0;
-    this.needsRedraw = true;
-    if (!this.isPlaying) {
-      this.renderFrame();
-    }
-    this.emitSnapshot();
-  }
-
-  setDebugMode(debugMode) {
-    const next = normalizeDebugMode(debugMode);
-    this.debugMode = this.renderer ? this.renderer.setDebugMode(next) : next;
     this.needsRedraw = true;
     if (!this.isPlaying) {
       this.renderFrame();
@@ -430,12 +416,12 @@ class PelicanFilmController {
       const instFps = Math.min(240, 1.0 / rawDt);
       this.fpsEma = this.fpsEma === 0 ? instFps : this.fpsEma + (instFps - this.fpsEma) * 0.12;
 
-      if (this.renderer?.ready && frameCount > 24) {
-        if (this.fpsEma < 48) {
+      if (this.renderer?.ready && frameCount > 45) {
+        if (this.fpsEma < 46) {
           this.fpsSlowSec += safeRawDt;
           this.fpsFastSec = 0;
-          const thresholdSec = this.fpsEma < 36 ? 0.75 : 1.1;
-          const stepDown = this.fpsEma < 36 ? 0.14 : 0.09;
+          const thresholdSec = this.fpsEma < 32 ? 1.2 : 1.6;
+          const stepDown = this.fpsEma < 32 ? 0.12 : 0.08;
           if (this.fpsSlowSec >= thresholdSec) {
             this.fpsSlowSec = 0;
             this.renderer.setAdaptiveScale(this.renderer.adaptiveScale - stepDown);
@@ -499,7 +485,6 @@ class PelicanFilmController {
       paceLabel: this.shaderProgress || pace?.paceLabel || 'Steady Cruise',
       speedKmh: pace?.speedKmh ?? 18,
       quality: this.quality,
-      debugMode: this.debugMode,
       fps: this.fpsEma,
       renderTier,
       hudHidden: this.hudHidden,
@@ -532,9 +517,6 @@ class PelicanFilmController {
       },
       get quality() {
         return self.quality;
-      },
-      get debugMode() {
-        return self.debugMode;
       },
       get hudHidden() {
         return self.hudHidden;
@@ -576,9 +558,6 @@ class PelicanFilmController {
       },
       jumpToChapter(index) {
         self.jumpToChapter(index);
-      },
-      setDebugMode(mode) {
-        self.setDebugMode(mode);
       },
       setQuality(quality) {
         self.setQuality(quality);

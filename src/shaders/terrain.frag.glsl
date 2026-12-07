@@ -55,9 +55,7 @@ float evalMountainHeight(float xPx, float ampPx, float freqPx, float seed, int d
     float base = sin(xPx * freqPx + seed) * ampPx * 0.55
                + sin(xPx * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
                + cos(xPx * freqPx * 0.46 - seed) * ampPx * 0.34;
-    float ridge = (uQuality <= 2)
-        ? (1.0 - abs(valueNoise(vec2(xPx * freqPx * 0.85 + seed * 3.1, seed * 1.7)) * 2.0 - 1.0)) * 0.72
-        : ridgedFbm(vec2(xPx * freqPx * 0.72 + seed * 3.1, seed * 1.7), detailOct);
+    float ridge = ridgedFbm(vec2(xPx * freqPx * 0.72 + seed * 3.1, seed * 1.7), detailOct);
     float crag = valueNoise(vec2(xPx * freqPx * 1.65 - seed * 1.3, seed * 0.9));
     float relief = (-abs(base) * 0.95 + base * 0.25) - (ridge * 0.50 + crag * 0.24) * ampPx * 0.62;
     return relief * FILM_PX_TO_VIEW;
@@ -82,9 +80,7 @@ float voronoiSeam2x2(vec2 p, float jitter) {
 void shadeMountainRange(
     vec2 p, float baseViewY, float parallax, float ampPx, float freqPx,
     float seed, vec3 layerAlbedo, float fogStrength, vec3 skyHorizonCol,
-    float px, inout vec3 col, inout vec3 outNormal, inout float outDepth,
-    inout vec3 outKey, inout vec3 outFill, inout vec3 outSpec,
-    inout float hitMask, float layerDepth
+    float px, inout vec3 col
 ) {
     float maxHeightView = ampPx * 1.85 * FILM_PX_TO_VIEW;
     if (p.y > baseViewY + maxHeightView + px * 2.0) return;
@@ -97,13 +93,12 @@ void shadeMountainRange(
     if (edgeAlpha <= 0.001) return;
 
     float epsPx = max(3.5, VIEW_TO_FILM_PX * px * 1.5);
-    float dhDx = 0.0;
     float x1 = xPx + epsPx;
     float base1 = sin(x1 * freqPx + seed) * ampPx * 0.55
                 + sin(x1 * freqPx * 2.13 + seed * 2.1) * ampPx * 0.28
                 + cos(x1 * freqPx * 0.46 - seed) * ampPx * 0.34;
     float h1Approx = (-abs(base1) * 0.95 + base1 * 0.25) * FILM_PX_TO_VIEW;
-    dhDx = -(h1Approx - h0) / (epsPx * FILM_PX_TO_VIEW);
+    float dhDx = -(h1Approx - h0) / (epsPx * FILM_PX_TO_VIEW);
 
     float depthBelow = max(crestY - p.y, 0.0);
     vec2 rockCoord = vec2(xPx * freqPx * 2.4, depthBelow * 9.5 + seed * 3.0);
@@ -146,17 +141,11 @@ void shadeMountainRange(
     litCol = mix(litCol, skyHorizonCol, mist);
 
     col = mix(col, litCol, edgeAlpha);
-    outNormal = mix(outNormal, mN, edgeAlpha);
-    outDepth = mix(outDepth, layerDepth, edgeAlpha);
-    outKey = mix(outKey, alb * directL, edgeAlpha);
-    outFill = mix(outFill, alb * skyFill, edgeAlpha);
-    outSpec = mix(outSpec, specL, edgeAlpha);
-    hitMask = max(hitMask, edgeAlpha);
 }
 
 void evalFarLandmarks(
     vec2 p, float px, vec3 horizonMistCol,
-    inout vec3 col, inout float outDepth, inout vec3 outSpec, inout float hitMask
+    inout vec3 col
 ) {
     float birdW = max(uWeights[0], max(uWeights[1], uWeights[2] * 0.85));
     if (birdW > 0.06 && p.y > HORIZON_Y - 0.05 && p.y < 0.75) {
@@ -172,7 +161,6 @@ void evalFarLandmarks(
                 float dR = sdBez2Fast(lp, vec2(0.0, 0.0), vec2(0.010, 0.008), vec2(0.022, -flap));
                 float mask = strokeAA(min(dL, dR), 0.0022, px) * birdW * 0.85;
                 col = mix(col, mix(uMidMountain * 0.45, horizonMistCol, 0.22), mask);
-                hitMask = max(hitMask, mask);
             }
         }
     }
@@ -192,8 +180,6 @@ void evalFarLandmarks(
             if (mask > 0.01) {
                 vec3 stoneCol = mix(uMidMountain * 0.85, horizonMistCol, 0.25) + uAccentLight * 0.16 * smoothstep(0.0, 0.03, -inner);
                 col = mix(col, stoneCol, mask);
-                outDepth = mix(outDepth, 0.78, mask);
-                hitMask = max(hitMask, mask);
             }
         } else {
             float bob = 0.006 * sin(uTime * 1.4 + cid);
@@ -205,8 +191,6 @@ void evalFarLandmarks(
             if (mask > 0.01) {
                 vec3 sailCol = mix(uMidMountain * 0.6, uCloudLit * 1.15, step(0.0, sp.y));
                 col = mix(col, mix(sailCol, horizonMistCol, 0.2), mask);
-                outDepth = mix(outDepth, 0.78, mask);
-                hitMask = max(hitMask, mask);
             }
         }
     }
@@ -232,8 +216,6 @@ void evalFarLandmarks(
             if (mask > 0.01) {
                 vec3 millCol = (bodyD < sailD) ? mix(uNearHill * 0.75, uSunColor * 0.42, 0.32) : uCloudLit * 1.1;
                 col = mix(col, mix(millCol, horizonMistCol, 0.16), mask);
-                outDepth = mix(outDepth, 0.65, mask);
-                hitMask = max(hitMask, mask);
             }
         }
     }
@@ -256,7 +238,6 @@ void evalFarLandmarks(
             float beamMist = 0.68 + 0.32 * valueNoise(p * 4.4 + vec2(uTime * 0.35, -uTime * 0.18));
             vec3 beamCol = uAccentLight * 2.1 * cone * distFade * beamMist * w;
             col += beamCol;
-            outSpec += beamCol;
         }
 
         if (p.x > lhX - 0.56 && p.y < HORIZON_Y + 0.03 && p.y > HORIZON_Y - 0.10) {
@@ -267,8 +248,6 @@ void evalFarLandmarks(
                            * smoothstep(HORIZON_Y - 0.095, HORIZON_Y - 0.068, p.y) * w * 0.94;
             if (capeMask > 0.005) {
                 col = mix(col, mix(vec3(0.014, 0.024, 0.042), horizonMistCol * 0.45, 0.22), capeMask);
-                outDepth = mix(outDepth, 0.74, capeMask);
-                hitMask = max(hitMask, capeMask);
             }
         }
 
@@ -282,8 +261,6 @@ void evalFarLandmarks(
                 float rimLit = smoothstep(0.0, 0.012, lp.x * sweepDir + 0.008);
                 vec3 towerCol = mix(vec3(0.020, 0.032, 0.055), vec3(0.085, 0.11, 0.14), rimLit * 0.55);
                 col = mix(col, towerCol, mask);
-                outDepth = mix(outDepth, 0.72, mask);
-                hitMask = max(hitMask, mask);
             }
         }
         float bDist = length(p - beaconPos);
@@ -307,8 +284,6 @@ void evalFarLandmarks(
                 float rune = exp(-abs(cp.y) * 90.0) * 1.6;
                 crystalCol += uAccentLight * rune;
                 col = mix(col, mix(crystalCol, horizonMistCol, 0.2), mask);
-                outSpec += uAccentLight * rune * mask;
-                hitMask = max(hitMask, mask);
             }
         }
 
@@ -330,8 +305,6 @@ void evalFarLandmarks(
             vec3 belly = mix(uCloudTint, uCloudLit * 1.45, 1.0 - smoothstep(-0.04, 0.04, bodyP.y));
             vec3 eyeGlow = uAccentLight * exp(-length(bodyP - vec2(-0.16, 0.008)) * 90.0) * 1.8;
             col = mix(col, belly + eyeGlow, wMask) + uCloudLit * aura * 0.55;
-            outSpec += eyeGlow * wMask + uCloudLit * aura * 0.4;
-            hitMask = max(hitMask, wMask);
         }
     }
 }
@@ -381,8 +354,7 @@ vec2 evalRainRingsFast(vec2 uv, float footprint, float rainAmount) {
 
 void evalWaterBasinPlane(
     vec2 p, float px, vec3 rd, vec3 skyHorizonCol,
-    inout vec3 col, inout vec3 outNormal, inout float outDepth,
-    inout vec3 outKey, inout vec3 outFill, inout vec3 outSpec, inout float hitMask
+    inout vec3 col
 ) {
     float shoreY = HORIZON_Y - 0.075;
     float wetBlend = saturate(max(uWaterAlpha, max(uWeights[0] * 0.92, uWeights[4] * 0.85)));
@@ -394,10 +366,11 @@ void evalWaterBasinPlane(
     vec2 waterXZ = vec2(uWorldX * 0.015 + p.x * planeZ * 0.85, planeZ);
     float footprint = clamp(planeZ * px * 1.4, 0.002, 2.5);
 
-    int waveCount = 3;
+    int waveCount = (uQuality <= 1) ? 3 : (uQuality == 2 ? 4 : 5);
     float ampScale = mix(0.20, 0.95, uWeights[3]) * (1.0 - uWeights[4] * 0.88);
     vec4 waves = vec4(0.0);
-    for (int i = ZERO; i < 3; i++) {
+    for (int i = ZERO; i < 5; i++) {
+        if (i >= waveCount) break;
         float fi = float(i);
         float ang = 0.55 + fi * 2.39996;
         float wl = 3.6 * pow(0.76, fi);
@@ -405,7 +378,9 @@ void evalWaterBasinPlane(
         waves += waterWaveD(waterXZ + vec2(fi * 1.4, fi * 0.9), uTime, vec2(cos(ang), sin(ang)), wl, amp, 2.5, footprint);
     }
 
-    vec3 wN = safeNormalize(vec3(-waves.y, 1.0, -waves.z));
+    float nearRingW = (uQuality <= 1) ? 0.0 : uRainIntensity * 0.30 * (1.0 - smoothstep(2.2, 6.0, planeZ));
+    vec2 rainSlope = (nearRingW > 0.01) ? evalRainRingsFast(waterXZ * 2.1, footprint, nearRingW) : vec2(0.0);
+    vec3 wN = safeNormalize(vec3(-waves.y - rainSlope.x * 0.25, 1.0, -waves.z - rainSlope.y * 0.25));
     vec3 viewRay = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));
     float NoV = max(dot(wN, -viewRay), 0.01);
 
@@ -460,70 +435,43 @@ void evalWaterBasinPlane(
     float waterAlphaBlend = saturate(wetBlend * shoreFade);
 
     col = mix(col, waterCol, waterAlphaBlend);
-    outNormal = mix(outNormal, wN, waterAlphaBlend);
-    outDepth = mix(outDepth, clamp(planeZ * 0.02, 0.08, 0.48), waterAlphaBlend);
-    outKey = mix(outKey, glint, waterAlphaBlend);
-    outFill = mix(outFill, bodyCol * (1.0 - fres), waterAlphaBlend);
-    outSpec = mix(outSpec, envRefl * fres, waterAlphaBlend);
-    hitMask = max(hitMask, waterAlphaBlend);
 }
 
 void main() {
     vec2 uv = clamp(gl_FragCoord.xy / max(uResolution, vec2(1.0)), 0.0, 1.0);
-    vec4 sceneTap = texture(uSceneTex, uv);
-    vec3 col = sceneTap.rgb;
     vec2 p = pixelToView(gl_FragCoord.xy) + uCamShake;
     float px = 2.0 / max(uResolution.y, 1.0);
     float roadY;
     evalRoadSurfaceY(p.x, roadY);
 
     if (p.y < roadY - px * 2.0) {
+        vec3 col = texture(uSceneTex, uv).rgb;
         fragColor = vec4(max(col, vec3(0.0)), 1.0);
         return;
     }
 
-    // Soften half-resolution volumetric cloud stippling without blurring stars/sun
-    if (uDebugMode == 0 && sceneTap.a > 0.02 && p.y > HORIZON_Y - 0.14) {
-        vec2 stepUv = vec2(1.20) / max(uResolution, vec2(1.0));
-        vec3 cloudBlur = 0.25 * (
-            texture(uSceneTex, uv + vec2(-stepUv.x, -stepUv.y)).rgb +
-            texture(uSceneTex, uv + vec2( stepUv.x, -stepUv.y)).rgb +
-            texture(uSceneTex, uv + vec2(-stepUv.x,  stepUv.y)).rgb +
-            texture(uSceneTex, uv + vec2( stepUv.x,  stepUv.y)).rgb
-        );
-        float peakProtect = 1.0 - smoothstep(1.8, 3.6, max(col.r, max(col.g, col.b)));
-        col = mix(col, cloudBlur, smoothstep(0.02, 0.28, sceneTap.a) * 0.72 * peakProtect);
-    }
-
     vec3 rd = safeNormalize(vec3(p.x, p.y - HORIZON_Y, -VIEW_FOCAL));
     vec3 horizonMistCol = evalSkyGradientFast(safeNormalize(vec3(rd.x, max(rd.y, 0.03), rd.z)));
-    vec3 outNormal = vec3(0.0, 1.0, 0.0);
-    float outDepth = 1.0;
-    vec3 outKey = vec3(0.0), outFill = vec3(0.0), outSpec = vec3(0.0);
-    float hitMask = 0.0;
 
-    shadeMountainRange(p, HORIZON_Y - 0.05, 0.08, 74.0, 0.0021, 1.3, uFarMountain, 0.42, horizonMistCol, px, col, outNormal, outDepth, outKey, outFill, outSpec, hitMask, 0.85);
-    evalFarLandmarks(p, px, horizonMistCol, col, outDepth, outSpec, hitMask);
+    float shoreY = HORIZON_Y - 0.075;
+    float wetBlend = saturate(max(uWaterAlpha, max(uWeights[0] * 0.92, uWeights[4] * 0.85)));
+    bool waterOpaque = (uWeights[5] <= 0.03) && (p.y < shoreY - 0.035) && (wetBlend >= 0.99);
 
-    vec4 cloudseaMid = evalCloudseaInversion(p, HORIZON_Y - 0.16, 0.24, 2.3);
-    col = mix(col, cloudseaMid.rgb, cloudseaMid.a);
-    hitMask = max(hitMask, cloudseaMid.a);
+    vec3 col = waterOpaque ? vec3(0.0) : texture(uSceneTex, uv).rgb;
+    if (!waterOpaque) {
+        shadeMountainRange(p, HORIZON_Y - 0.05, 0.08, 74.0, 0.0021, 1.3, uFarMountain, 0.42, horizonMistCol, px, col);
+        evalFarLandmarks(p, px, horizonMistCol, col);
 
-    shadeMountainRange(p, HORIZON_Y - 0.13, 0.18, 56.0, 0.0034, 2.7, uMidMountain, 0.26, horizonMistCol, px, col, outNormal, outDepth, outKey, outFill, outSpec, hitMask, 0.68);
-    shadeMountainRange(p, HORIZON_Y - 0.22, 0.34, 38.0, 0.0052, 4.1, uNearHill, 0.14, horizonMistCol, px, col, outNormal, outDepth, outKey, outFill, outSpec, hitMask, 0.52);
+        vec4 cloudseaMid = evalCloudseaInversion(p, HORIZON_Y - 0.16, 0.24, 2.3);
+        col = mix(col, cloudseaMid.rgb, cloudseaMid.a);
 
-    evalWaterBasinPlane(p, px, rd, horizonMistCol, col, outNormal, outDepth, outKey, outFill, outSpec, hitMask);
+        shadeMountainRange(p, HORIZON_Y - 0.13, 0.18, 56.0, 0.0034, 2.7, uMidMountain, 0.26, horizonMistCol, px, col);
+        shadeMountainRange(p, HORIZON_Y - 0.22, 0.34, 38.0, 0.0052, 4.1, uNearHill, 0.14, horizonMistCol, px, col);
+    }
+
+    evalWaterBasinPlane(p, px, rd, horizonMistCol, col);
 
     vec4 cloudseaFore = evalCloudseaInversion(p, -0.58, 0.38, 7.1);
     col = mix(col, cloudseaFore.rgb, cloudseaFore.a * 0.72);
-    hitMask = max(hitMask, cloudseaFore.a * 0.72);
-
-    if (uDebugMode == 1 && hitMask > 0.05) {
-        col = mix(col, debugNormal(outNormal), hitMask);
-    } else if (uDebugMode == 2 && hitMask > 0.05) {
-        col = mix(col, vec3(clamp(outDepth, 0.0, 1.0)), hitMask);
-    } else if (uDebugMode == 3 && hitMask > 0.05) {
-        col = mix(col, vec3(luminance(outKey), luminance(outFill), luminance(outSpec)), hitMask);
-    }
     fragColor = vec4(max(col, vec3(0.0)), 1.0);
 }

@@ -9,9 +9,9 @@
  */
 
 const QUALITY_CONFIG = Object.freeze({
-  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 2, maxW: 854, maxH: 480, maxDispW: 1280, maxDispH: 720, getScale: () => 0.62 }),
-  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 2, maxW: 960, maxH: 540, maxDispW: 1280, maxDispH: 720, getScale: () => 0.72 }),
-  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 3, maxW: 1024, maxH: 576, maxDispW: 1280, maxDispH: 720, getScale: (dpr) => Math.min(0.90, dpr * 0.68) }),
+  1: Object.freeze({ tier: 1, key: 'low', label: 'Low', bloomMips: 2, maxW: 896, maxH: 504, maxDispW: 1366, maxDispH: 768, getScale: () => 0.62 }),
+  2: Object.freeze({ tier: 2, key: 'medium', label: 'Medium', bloomMips: 3, maxW: 960, maxH: 540, maxDispW: 1366, maxDispH: 768, getScale: () => 0.72 }),
+  3: Object.freeze({ tier: 3, key: 'high', label: 'High', bloomMips: 3, maxW: 1056, maxH: 594, maxDispW: 1440, maxDispH: 810, getScale: (dpr) => Math.min(0.92, dpr * 0.70) }),
 });
 
 const SHARED_UNIFORM_NAMES = Object.freeze([
@@ -19,7 +19,6 @@ const SHARED_UNIFORM_NAMES = Object.freeze([
   'uTime',
   'uFrame',
   'uQuality',
-  'uDebugMode',
   'uWorldX',
   'uLoopPhase',
   'uTerrainAmp',
@@ -126,28 +125,6 @@ export function normalizeQualityTier(value) {
     return 2;
   }
   return 2;
-}
-
-/**
- * Clamp and normalize a debug view mode (0..4).
- * @param {number|string} value
- * @returns {0|1|2|3|4}
- */
-export function normalizeDebugMode(value) {
-  if (typeof value === 'string') {
-    const k = value.trim().toLowerCase();
-    if (k === 'final' || k === '0') return 0;
-    if (k === 'normals' || k === '1') return 1;
-    if (k === 'depth' || k === '2') return 2;
-    if (k === 'lighting' || k === '3') return 3;
-    if (k === 'steps' || k === 'sdf' || k === '4') return 4;
-  }
-  const n = Number(value);
-  if (Number.isFinite(n)) {
-    const r = Math.max(0, Math.min(4, Math.round(n)));
-    return /** @type {0|1|2|3|4} */ (r);
-  }
-  return 0;
 }
 
 /**
@@ -259,7 +236,6 @@ export class WebGLFilmRenderer {
    * @param {object} [options]
    * @param {string} [options.shaderBaseUrl='./src/shaders']
    * @param {1|2|3|string} [options.quality=2]
-   * @param {0|1|2|3|4|string} [options.debugMode=0]
    * @param {boolean} [options.preserveDrawingBuffer=false]
    * @param {(e: Event) => void} [options.onContextLost]
    * @param {() => void} [options.onContextRestored]
@@ -273,7 +249,6 @@ export class WebGLFilmRenderer {
     this.options = options;
     this.shaderBaseUrl = String(options.shaderBaseUrl || './src/shaders').replace(/\/+$/, '');
     this.quality = normalizeQualityTier(options.quality ?? 2);
-    this.debugMode = normalizeDebugMode(options.debugMode ?? 0);
 
     const contextAttrs = {
       alpha: false,
@@ -342,7 +317,6 @@ export class WebGLFilmRenderer {
       fboFormat: 'RGBA16F',
       bloomMipCount: QUALITY_CONFIG[this.quality].bloomMips,
       quality: this.quality,
-      debugMode: this.debugMode,
       frameCount: 0,
       extensions: {},
       webglInfo: {},
@@ -450,6 +424,7 @@ export class WebGLFilmRenderer {
       }
     }
 
+    this.rgbRenderFormat = this.renderFormat;
     this.renderTier = this.renderFormat.tier;
     this.diagnostics.renderTier = this.renderTier;
     this.diagnostics.fboFormat = this.renderFormat.name;
@@ -746,9 +721,8 @@ export class WebGLFilmRenderer {
    * Create a single color render-target FBO.
    * @private
    */
-  _createFBO(width, height) {
+  _createFBO(width, height, fmt = this.renderFormat) {
     const gl = this.gl;
-    const fmt = this.renderFormat;
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -832,13 +806,14 @@ export class WebGLFilmRenderer {
 
     this._destroyFBOs();
 
-    const halfW = Math.min(480, Math.max(80, renderWidth >> 1));
-    const halfH = Math.min(270, Math.max(60, renderHeight >> 1));
-    this.skyFBO = this._createFBO(halfW, halfH);
-    this.skyAuxFBO = this._createFBO(halfW, halfH);
-    this.worldFBO = this._createFBO(renderWidth, renderHeight);
-    this.auxFBO = this._createFBO(renderWidth, renderHeight);
-    this.heroFBO = this._createFBO(renderWidth, renderHeight);
+    const halfW = Math.min(448, Math.max(80, renderWidth >> 1));
+    const halfH = Math.min(252, Math.max(60, renderHeight >> 1));
+    const rgbFmt = this.rgbRenderFormat || this.renderFormat;
+    this.skyFBO = this._createFBO(halfW, halfH, rgbFmt);
+    this.skyAuxFBO = this._createFBO(halfW, halfH, rgbFmt);
+    this.worldFBO = this._createFBO(renderWidth, renderHeight, rgbFmt);
+    this.auxFBO = this._createFBO(renderWidth, renderHeight, this.renderFormat);
+    this.heroFBO = this._createFBO(renderWidth, renderHeight, this.renderFormat);
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.heroFBO.fb);
     gl.disable(gl.SCISSOR_TEST);
@@ -853,7 +828,7 @@ export class WebGLFilmRenderer {
     for (let i = 0; i < bloomMipCount; i++) {
       mipW = Math.max(2, mipW >> 1);
       mipH = Math.max(2, mipH >> 1);
-      this.bloomMips.push(this._createFBO(mipW, mipH));
+      this.bloomMips.push(this._createFBO(mipW, mipH, rgbFmt));
     }
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -912,21 +887,6 @@ export class WebGLFilmRenderer {
   }
 
   /**
-   * Set diagnostic debug view mode (0 = Final, 1 = Normals, 2 = Depth, 3 = Lighting, 4 = SDF/Steps).
-   * @param {0|1|2|3|4|string} debugMode
-   * @returns {0|1|2|3|4}
-   */
-  setDebugMode(debugMode) {
-    const next = normalizeDebugMode(debugMode);
-    if (next !== this.debugMode) {
-      this._skyDirty = true;
-    }
-    this.debugMode = next;
-    this.diagnostics.debugMode = next;
-    return this.debugMode;
-  }
-
-  /**
    * Upload all shared `common.glsl` uniforms to the currently bound shader program.
    * @private
    */
@@ -937,7 +897,6 @@ export class WebGLFilmRenderer {
     if (u.uTime) gl.uniform1f(u.uTime, heroPose?.timeSec ?? 0);
     if (u.uFrame) gl.uniform1i(u.uFrame, this.frameCount);
     if (u.uQuality) gl.uniform1i(u.uQuality, this.quality);
-    if (u.uDebugMode) gl.uniform1i(u.uDebugMode, this.debugMode);
     if (u.uWorldX) gl.uniform1f(u.uWorldX, env._worldX ?? 0);
     if (u.uLoopPhase) gl.uniform1f(u.uLoopPhase, env.loopPhase ?? 0);
     if (u.uTerrainAmp) gl.uniform1f(u.uTerrainAmp, env.terrainAmplitude ?? 0);
@@ -1235,7 +1194,6 @@ export class WebGLFilmRenderer {
     const phaseJump = Math.abs(loopPhaseNow - this._lastSkyLoopPhase);
     const mustUpdateSky =
       this._skyDirty ||
-      this.debugMode !== 0 ||
       shakeMag > 0.0006 ||
       flashMag > 0.01 ||
       phaseJump > 0.006 ||
@@ -1292,7 +1250,7 @@ export class WebGLFilmRenderer {
     runPass('vfx', this.auxFBO, this.worldFBO.tex, this.heroFBO.tex);
 
     // 3. Pass 3: Multi-stage linear HDR bloom pyramid (auxFBO -> bloomMips)
-    if (this.debugMode === 0 && this.bloomMips.length > 0) {
+    if (this.bloomMips.length > 0) {
       const { program, uniforms } = this.programs.bloom;
       const mips = this.bloomMips;
 
@@ -1408,7 +1366,6 @@ export class WebGLFilmRenderer {
       ready: this.ready,
       contextLost: this.contextLost,
       quality: this.quality,
-      debugMode: this.debugMode,
       frameCount: this.frameCount,
       renderTier: this.renderTier,
       dimensions: { ...this.dimensions },
